@@ -13,6 +13,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import QuickBillModal from '@/components/QuickBillModal'
+import StoreAssistantModal from '@/components/StoreAssistantModal'
 import {
   AmountText,
   EmptyState,
@@ -32,6 +33,9 @@ import {
 } from '@/db/queries'
 import { seedSampleKiranaStore } from '@/db/seed'
 import { roundMoney } from '@/db/sqlite'
+import { useTranslation } from '@/i18n/LanguageContext'
+import { localizePersonName, localizeProductName } from '@/i18n/hindiLocalizer'
+import { localizePersonNameKn, localizeProductNameKn } from '@/i18n/kannadaLocalizer'
 import { formatINR } from '@/lib/format'
 import type { Customer } from '@/types/contract'
 
@@ -47,12 +51,14 @@ const INITIAL_STATS: DashboardStats = {
 }
 
 export default function HomeScreen() {
+  const { lang, setLang, t, displayName, displayProduct, displayUnit } = useTranslation()
   const router = useRouter()
   const tick = useDbTick()
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [quickBillOpen, setQuickBillOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
 
   const [entryMode, setEntryMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>('CREDIT_SALE')
   const [selectedCustomerId, setSelectedCustomerId] = useState('')
@@ -99,28 +105,35 @@ export default function HomeScreen() {
     .slice(0, 5)
   const isEmpty = customers.length === 0 && products.length === 0
 
+  const q = pickerSearch.trim().toLowerCase()
   const filteredCustomers = customers.filter(
     (c) =>
-      c.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||
-      c.phone.includes(pickerSearch),
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      localizePersonNameKn(c.name).toLowerCase().includes(q) ||
+      localizePersonName(c.name, 'hi').toLowerCase().includes(q) ||
+      c.phone.includes(q),
   )
   const filteredProducts = products.filter(
     (p) =>
-      p.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||
-      p.sku.toLowerCase().includes(pickerSearch.toLowerCase()),
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      localizeProductNameKn(p.name).toLowerCase().includes(q) ||
+      localizeProductName(p.name, 'hi').toLowerCase().includes(q) ||
+      p.sku.toLowerCase().includes(q),
   )
 
   const handleQuickSubmit = async () => {
     setEntryMsg(null)
     if (!selectedCustomerId) {
-      setEntryMsg({ text: 'Please select a customer.', isError: true })
+      setEntryMsg({ text: t('home.errSelectCustomer'), isError: true })
       return
     }
     try {
       if (entryMode === 'CREDIT_SALE') {
         const validItems = billItems.filter((row) => row.productId && row.qty > 0)
         if (validItems.length === 0) {
-          setEntryMsg({ text: 'Please select at least one product.', isError: true })
+          setEntryMsg({ text: t('home.errSelectProduct'), isError: true })
           return
         }
         await recordCreditSale({
@@ -138,10 +151,10 @@ export default function HomeScreen() {
         setCashAmount('')
       }
       setNote('')
-      setEntryMsg({ text: 'Saved to local ledger.' })
+      setEntryMsg({ text: t('home.savedLocal') })
     } catch (err) {
       setEntryMsg({
-        text: err instanceof Error ? err.message : 'Failed to save entry.',
+        text: err instanceof Error ? err.message : t('home.errSave'),
         isError: true,
       })
     }
@@ -151,17 +164,41 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollWrap}>
         <View style={styles.heroBanner}>
-          <Text style={styles.bannerTitle}>Home</Text>
-          <Text style={styles.bannerSub}>Counter summary</Text>
+          <View style={styles.bannerTopRow}>
+            <View>
+              <Text style={styles.bannerTitle}>{t('home.title')}</Text>
+              <Text style={styles.bannerSub}>{t('home.subtitle')}</Text>
+            </View>
+            <View style={styles.langToggle}>
+              <Pressable
+                onPress={() => void setLang('en')}
+                style={[styles.langBtn, lang === 'en' && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, lang === 'en' && styles.langTextActive]}>EN</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void setLang('kn')}
+                style={[styles.langBtn, lang === 'kn' && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, lang === 'kn' && styles.langTextActive]}>ಕನ್ನಡ</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void setLang('hi')}
+                style={[styles.langBtn, lang === 'hi' && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, lang === 'hi' && styles.langTextActive]}>हिंदी</Text>
+              </Pressable>
+            </View>
+          </View>
 
           <View style={styles.kpiRow}>
             <View style={styles.kpiCol}>
-              <Text style={styles.kpiLabel}>↗ Total to collect</Text>
+              <Text style={styles.kpiLabel}>{t('home.totalToCollect')}</Text>
               <Text style={styles.kpiBig}>{formatINR(stats.totalReceivable)}</Text>
             </View>
             <View style={styles.kpiDivider} />
             <View style={styles.kpiCol}>
-              <Text style={styles.kpiLabel}>↙ This month received</Text>
+              <Text style={styles.kpiLabel}>{t('home.monthReceived')}</Text>
               <Text style={styles.kpiBig}>{formatINR(stats.monthCash)}</Text>
             </View>
           </View>
@@ -170,31 +207,44 @@ export default function HomeScreen() {
             <View style={styles.limitPctPill}>
               <Text style={styles.limitPctText}>{utilizationPct}%</Text>
             </View>
-            <Text style={styles.limitText}>₹{totalLimit.toLocaleString('en-IN')} limit</Text>
+            <Text style={styles.limitText}>
+              ₹{totalLimit.toLocaleString('en-IN')} {t('home.limit')}
+            </Text>
           </View>
 
           <View style={styles.grid}>
             <View style={[styles.gridCard, styles.gridCardWhite]}>
-              <Text style={styles.gridLabelDark}>Today udhaar</Text>
+              <Text style={styles.gridLabelDark}>{t('home.todayUdhaar')}</Text>
               <Text style={styles.gridValDark}>{formatINR(stats.todayCredit)}</Text>
             </View>
             <View style={styles.gridCard}>
-              <Text style={styles.gridLabel}>Today cash</Text>
+              <Text style={styles.gridLabel}>{t('home.todayCash')}</Text>
               <Text style={styles.gridVal}>{formatINR(stats.todayCash)}</Text>
             </View>
             <View style={styles.gridCard}>
-              <Text style={styles.gridLabel}>Month udhaar</Text>
+              <Text style={styles.gridLabel}>{t('home.monthUdhaar')}</Text>
               <Text style={styles.gridVal}>{formatINR(stats.monthCredit)}</Text>
             </View>
             <View style={styles.gridCard}>
-              <Text style={styles.gridLabel}>Month cash</Text>
+              <Text style={styles.gridLabel}>{t('home.monthCash')}</Text>
               <Text style={styles.gridVal}>{formatINR(stats.monthCash)}</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.sheet}>
-          <Text style={styles.sheetTitle}>Quick entry</Text>
+          <View style={styles.sheetHeaderRow}>
+            <Text style={styles.sheetTitle}>{t('home.quickEntry')}</Text>
+            <View style={styles.sheetActions}>
+              <Pressable onPress={() => setAssistantOpen(true)} style={styles.askStoreBtn}>
+                <Ionicons name="sparkles-outline" size={14} color="#4A5A8A" />
+                <Text style={styles.askStoreText}>Ask Chotu</Text>
+              </Pressable>
+              <Pressable onPress={() => setQuickBillOpen(true)} style={styles.quickBillBtn}>
+                <Text style={styles.quickBillText}>+ Quick Bill</Text>
+              </Pressable>
+            </View>
+          </View>
 
           <View style={styles.entryCard}>
             <View style={styles.segment}>
@@ -206,7 +256,7 @@ export default function HomeScreen() {
                 style={[styles.segBtn, entryMode === 'CREDIT_SALE' && styles.segActive]}
               >
                 <Text style={[styles.segText, entryMode === 'CREDIT_SALE' && styles.segTextActive]}>
-                  Udhaar
+                  {t('home.udhaar')}
                 </Text>
               </Pressable>
               <Pressable
@@ -219,13 +269,13 @@ export default function HomeScreen() {
                 <Text
                   style={[styles.segText, entryMode === 'CASH_PAYMENT' && styles.segTextActive]}
                 >
-                  Cash payment
+                  {t('home.cashPayment')}
                 </Text>
               </Pressable>
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Customer</Text>
+              <Text style={styles.fieldLabel}>{t('home.customer')}</Text>
               <Pressable
                 onPress={() => {
                   setPickerSearch('')
@@ -238,8 +288,8 @@ export default function HomeScreen() {
                   style={[styles.selectText, !selectedCustomer && styles.placeholderText]}
                 >
                   {selectedCustomer
-                    ? `${selectedCustomer.name} (${formatINR(selectedCustomer.balance)})`
-                    : 'Select customer...'}
+                    ? `${displayName(selectedCustomer.name)} (${formatINR(selectedCustomer.balance)})`
+                    : t('home.selectCustomer')}
                 </Text>
                 <Ionicons name="chevron-down" size={16} color="#62626A" />
               </Pressable>
@@ -248,11 +298,13 @@ export default function HomeScreen() {
             {entryMode === 'CREDIT_SALE' ? (
               <View style={styles.fieldGroup}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.fieldLabel}>Items ({billItems.length})</Text>
+                  <Text style={styles.fieldLabel}>
+                    {t('home.items', { count: billItems.length })}
+                  </Text>
                   <Pressable
                     onPress={() => setBillItems((prev) => [...prev, { productId: '', qty: 1 }])}
                   >
-                    <Text style={styles.fillLink}>+ Add item</Text>
+                    <Text style={styles.fillLink}>{t('home.addItem')}</Text>
                   </Pressable>
                 </View>
 
@@ -275,8 +327,8 @@ export default function HomeScreen() {
                             style={[styles.selectText, !rowProduct && styles.placeholderText]}
                           >
                             {rowProduct
-                              ? `${rowProduct.name} (₹${rowProduct.price})`
-                              : 'Select item...'}
+                              ? `${displayProduct(rowProduct.name)} (₹${rowProduct.price})`
+                              : t('home.selectItem')}
                           </Text>
                           <Ionicons name="chevron-down" size={16} color="#62626A" />
                         </Pressable>
@@ -331,11 +383,11 @@ export default function HomeScreen() {
             ) : (
               <View style={styles.fieldGroup}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.fieldLabel}>Amount received (₹)</Text>
+                  <Text style={styles.fieldLabel}>{t('home.amountReceived')}</Text>
                   {selectedCustomer && selectedCustomer.balance > 0 && (
                     <Pressable onPress={() => setCashAmount(selectedCustomer.balance.toFixed(2))}>
                       <Text style={styles.fillLink}>
-                        Full ({formatINR(selectedCustomer.balance)})
+                        {t('home.full', { amount: formatINR(selectedCustomer.balance) })}
                       </Text>
                     </Pressable>
                   )}
@@ -352,18 +404,18 @@ export default function HomeScreen() {
             )}
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Note (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('home.noteOptional')}</Text>
               <TextInput
                 value={note}
                 onChangeText={setNote}
-                placeholder="Morning groceries"
+                placeholder={t('home.notePlaceholder')}
                 placeholderTextColor="#62626A"
                 style={styles.pillInput}
               />
             </View>
 
             <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total</Text>
+              <Text style={styles.totalLabel}>{t('home.total')}</Text>
               <Text style={styles.totalValue}>{formatINR(computedTotal)}</Text>
             </View>
 
@@ -375,7 +427,9 @@ export default function HomeScreen() {
 
             <Pressable onPress={() => void handleQuickSubmit()} style={styles.submitBtn}>
               <Text style={styles.submitText}>
-                {entryMode === 'CREDIT_SALE' ? 'Save credit bill' : 'Save cash payment'}
+                {entryMode === 'CREDIT_SALE'
+                  ? t('home.saveCreditBill')
+                  : t('home.saveCashPayment')}
               </Text>
             </Pressable>
           </View>
@@ -383,34 +437,39 @@ export default function HomeScreen() {
           {isEmpty && (
             <GroupedSection>
               <EmptyState
-                title="No ledger entries yet"
-                description="Load a sample store with customers and stock to try billing and offline sync."
-                actionLabel="Load sample store"
+                title={t('home.noEntriesTitle')}
+                description={t('home.noEntriesDesc')}
+                actionLabel={t('home.loadSample')}
                 onAction={() => void seedSampleKiranaStore()}
               />
             </GroupedSection>
           )}
 
-          <GroupedSection header={`Low stock (${stats.lowStockProducts.length})`}>
+          <GroupedSection
+            header={t('home.lowStockHeader', { count: stats.lowStockProducts.length })}
+          >
             {stats.lowStockProducts.length === 0 ? (
               <GroupedRow>
-                <Text style={styles.mutedText}>All items are above their threshold.</Text>
+                <Text style={styles.mutedText}>{t('home.allAboveThreshold')}</Text>
               </GroupedRow>
             ) : (
               stats.lowStockProducts.map((p, index) => (
                 <GroupedRow key={p.id} showSeparator={index > 0}>
                   <View style={styles.rowMain}>
-                    <Text style={styles.rowTitle}>{p.name}</Text>
+                    <Text style={styles.rowTitle}>{displayProduct(p.name)}</Text>
                     <View style={styles.metaRow}>
                       <StatusPill
-                        label={p.stockQty <= 0 ? 'OUT OF STOCK' : 'LOW STOCK'}
+                        label={p.stockQty <= 0 ? t('stock.outBadge') : t('stock.lowBadge')}
                         tone="danger"
                       />
                       <Text style={styles.rowSub}>
-                        {p.stockQty} {p.unit} left · Min {p.lowStockThreshold}
+                        {t('stock.left', { qty: p.stockQty, unit: displayUnit(p.unit) })} · {t('home.minLabel')}{' '}
+                        {p.lowStockThreshold}
                       </Text>
                       {p.todayUsed > 0 && (
-                        <Text style={styles.usedInline}>-{p.todayUsed} used today</Text>
+                        <Text style={styles.usedInline}>
+                          {t('stock.usedToday', { qty: p.todayUsed })}
+                        </Text>
                       )}
                     </View>
                   </View>
@@ -418,7 +477,7 @@ export default function HomeScreen() {
                     onPress={() => void adjustStock(p.id, 10, 'Quick restock').catch(() => undefined)}
                     style={styles.restockBtn}
                   >
-                    <Text style={styles.restockText}>+10 Restock</Text>
+                    <Text style={styles.restockText}>{t('home.restock10')}</Text>
                   </Pressable>
                 </GroupedRow>
               ))
@@ -426,7 +485,7 @@ export default function HomeScreen() {
           </GroupedSection>
 
           {topCustomers.length > 0 && (
-            <GroupedSection header="Top balances">
+            <GroupedSection header={t('home.topBalances')}>
               {topCustomers.map((c, index) => (
                 <GroupedRow
                   key={c.id}
@@ -436,13 +495,13 @@ export default function HomeScreen() {
                   }
                 >
                   <View style={styles.rowMain}>
-                    <Text style={styles.rowTitle}>{c.name}</Text>
+                    <Text style={styles.rowTitle}>{displayName(c.name)}</Text>
                     <Text style={styles.rowSub}>
                       {c.syncStatus === 'pending'
-                        ? 'Pending sync'
+                        ? t('home.pendingSync')
                         : c.syncStatus === 'conflict'
-                          ? 'Needs review'
-                          : 'Synced'}
+                          ? t('home.needsReview')
+                          : t('home.synced')}
                     </Text>
                   </View>
                   <AmountText value={c.balance} />
@@ -465,13 +524,13 @@ export default function HomeScreen() {
         >
           <View style={styles.pickerSheet}>
             <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>Select customer</Text>
+              <Text style={styles.pickerTitle}>{t('home.selectCustomerTitle')}</Text>
               <Pressable onPress={() => setCustomerPickerOpen(false)} style={styles.pickerClose}>
-                <Text style={styles.pickerCloseText}>Done</Text>
+                <Text style={styles.pickerCloseText}>{t('home.done')}</Text>
               </Pressable>
             </View>
             <TextInput
-              placeholder="Search name or phone..."
+              placeholder={t('home.searchCustomer')}
               value={pickerSearch}
               onChangeText={setPickerSearch}
               autoFocus
@@ -494,7 +553,7 @@ export default function HomeScreen() {
                   ]}
                 >
                   <View>
-                    <Text style={styles.pickerName}>{c.name}</Text>
+                    <Text style={styles.pickerName}>{displayName(c.name)}</Text>
                     <Text style={styles.pickerSub}>{c.phone}</Text>
                   </View>
                   <Text style={styles.pickerRight}>{formatINR(c.balance)}</Text>
@@ -517,13 +576,13 @@ export default function HomeScreen() {
         >
           <View style={styles.pickerSheet}>
             <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>Select product</Text>
+              <Text style={styles.pickerTitle}>{t('home.selectProductTitle')}</Text>
               <Pressable onPress={() => setProductPickerOpen(false)} style={styles.pickerClose}>
-                <Text style={styles.pickerCloseText}>Done</Text>
+                <Text style={styles.pickerCloseText}>{t('home.done')}</Text>
               </Pressable>
             </View>
             <TextInput
-              placeholder="Search item or SKU..."
+              placeholder={t('home.searchProduct')}
               value={pickerSearch}
               onChangeText={setPickerSearch}
               autoFocus
@@ -552,10 +611,10 @@ export default function HomeScreen() {
                   ]}
                 >
                   <View>
-                    <Text style={styles.pickerName}>{p.name}</Text>
+                    <Text style={styles.pickerName}>{displayProduct(p.name)}</Text>
                     <Text style={styles.pickerSub}>
-                      {p.stockQty <= 0 ? 'OUT OF STOCK' : `${p.stockQty} ${p.unit} left`}
-                      {p.todayUsed > 0 ? ` · -${p.todayUsed} used today` : ''} · {p.sku}
+                      {p.stockQty <= 0 ? t('stock.outBadge') : t('stock.left', { qty: p.stockQty, unit: displayUnit(p.unit) })}
+                      {p.todayUsed > 0 ? ` · ${t('stock.usedToday', { qty: p.todayUsed })}` : ''} · {p.sku}
                     </Text>
                   </View>
                   <Text style={styles.pickerRight}>₹{p.price.toFixed(2)}</Text>
@@ -567,6 +626,7 @@ export default function HomeScreen() {
       </Modal>
 
       <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
+      <StoreAssistantModal visible={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </View>
   )
 }
@@ -582,7 +642,32 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   bannerTitle: { fontSize: 28, fontWeight: '700', color: '#FFFFFF' },
-  bannerSub: { fontSize: 13, color: '#D7DCEB', marginTop: -8 },
+  bannerSub: { fontSize: 13, color: '#D7DCEB', marginTop: 2 },
+  bannerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  langBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  langBtnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  langText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ECEEF5',
+  },
+  langTextActive: {
+    color: '#1D1D1F',
+  },
   kpiRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   kpiCol: { flex: 1, gap: 4 },
   kpiDivider: { width: 1, height: 38, backgroundColor: 'rgba(255,255,255,0.22)', marginHorizontal: 12 },
@@ -628,7 +713,33 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 16,
   },
+  sheetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: '#1D1D1F' },
+  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  askStoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+  },
+  askStoreText: { fontSize: 12, fontWeight: '700', color: '#4A5A8A' },
+  quickBillBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#4A5A8A',
+  },
+  quickBillText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   entryCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
