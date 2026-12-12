@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
+import HomeAnalyticsCharts from '@/components/HomeAnalyticsCharts'
 import MerchantQrModal from '@/components/MerchantQrModal'
 import StoreAssistantModal from '@/components/StoreAssistantModal'
 import {
@@ -19,11 +20,11 @@ import {
   EmptyState,
   GroupedRow,
   GroupedSection,
-  StatusPill,
 } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
-import { adjustStock, recordCashPayment, recordCreditSale } from '@/db/mutations'
+import { recordCashPayment, recordCreditSale } from '@/db/mutations'
 import {
+  getAllLedgerHistory,
   getCustomers,
   getDashboardStats,
   getProducts,
@@ -37,7 +38,7 @@ import { useTranslation } from '@/i18n/LanguageContext'
 import { localizePersonName, localizeProductName } from '@/i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '@/i18n/kannadaLocalizer'
 import { formatINR } from '@/lib/format'
-import type { Customer } from '@/types/contract'
+import type { Customer, LedgerEntry } from '@/types/contract'
 
 const INITIAL_STATS: DashboardStats = {
   totalReceivable: 0,
@@ -57,6 +58,7 @@ export default function HomeScreen() {
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
 
@@ -75,13 +77,17 @@ export default function HomeScreen() {
   const [pickerSearch, setPickerSearch] = useState('')
 
   useEffect(() => {
-    void Promise.all([getDashboardStats(), getCustomers(''), getProducts('', false)]).then(
-      ([nextStats, custList, prodList]) => {
-        setStats(nextStats)
-        setCustomers(custList)
-        setProducts(prodList)
-      },
-    )
+    void Promise.all([
+      getDashboardStats(),
+      getCustomers(''),
+      getProducts('', false),
+      getAllLedgerHistory(),
+    ]).then(([nextStats, custList, prodList, historyList]) => {
+      setStats(nextStats)
+      setCustomers(custList)
+      setProducts(prodList)
+      setLedgerEntries(historyList)
+    })
   }, [tick])
 
   const productMap = new Map(products.map((p) => [p.id, p]))
@@ -488,44 +494,11 @@ export default function HomeScreen() {
             </GroupedSection>
           )}
 
-          <GroupedSection
-            header={t('home.lowStockHeader', { count: stats.lowStockProducts.length })}
-          >
-            {stats.lowStockProducts.length === 0 ? (
-              <GroupedRow>
-                <Text style={styles.mutedText}>{t('home.allAboveThreshold')}</Text>
-              </GroupedRow>
-            ) : (
-              stats.lowStockProducts.map((p, index) => (
-                <GroupedRow key={p.id} showSeparator={index > 0}>
-                  <View style={styles.rowMain}>
-                    <Text style={styles.rowTitle}>{displayProduct(p.name)}</Text>
-                    <View style={styles.metaRow}>
-                      <StatusPill
-                        label={p.stockQty <= 0 ? t('stock.outBadge') : t('stock.lowBadge')}
-                        tone="danger"
-                      />
-                      <Text style={styles.rowSub}>
-                        {t('stock.left', { qty: p.stockQty, unit: displayUnit(p.unit) })} · {t('home.minLabel')}{' '}
-                        {p.lowStockThreshold}
-                      </Text>
-                      {p.todayUsed > 0 && (
-                        <Text style={styles.usedInline}>
-                          {t('stock.usedToday', { qty: p.todayUsed })}
-                        </Text>
-                      )}
-                    </View>
-                  </View>
-                  <Pressable
-                    onPress={() => void adjustStock(p.id, 10, 'Quick restock').catch(() => undefined)}
-                    style={styles.restockBtn}
-                  >
-                    <Text style={styles.restockText}>{t('home.restock10')}</Text>
-                  </Pressable>
-                </GroupedRow>
-              ))
-            )}
-          </GroupedSection>
+          <HomeAnalyticsCharts
+            customers={customers}
+            products={products}
+            entries={ledgerEntries}
+          />
 
           {topCustomers.length > 0 && (
             <GroupedSection header={t('home.topBalances')}>
