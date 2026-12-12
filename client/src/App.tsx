@@ -1,16 +1,47 @@
+import { useState } from 'react'
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
-import { clearLocalSession, getLocalSession } from './lib/localSession'
-import { useAutoSync } from './sync/useAutoSync'
-import Counter from './pages/Counter'
-import Customers from './pages/Customers'
-import Inventory from './pages/Inventory'
-import Login from './pages/Login'
-import SyncOutbox from './pages/SyncOutbox'
+import {
+  ClipboardList,
+  Home,
+  Lock,
+  LogOut,
+  Package,
+  Plus,
+  RefreshCw,
+  Settings as SettingsIcon,
+  Users,
+} from 'lucide-react'
+import { NewBillSheet } from '@/components/NewBillSheet'
+import PinLock from '@/components/PinLock'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { usePrivacySettings } from '@/features/privacy/pinCrypto'
+import { clearLocalSession, getLocalSession } from '@/lib/localSession'
+import { cn } from '@/lib/utils'
+import { useAutoSync } from '@/sync/useAutoSync'
+import Counter from '@/pages/Counter'
+import CustomerDetail from '@/pages/CustomerDetail'
+import Customers from '@/pages/Customers'
+import Inventory from '@/pages/Inventory'
+import Login from '@/pages/Login'
+import Settings from '@/pages/Settings'
+import SyncOutbox from '@/pages/SyncOutbox'
+
+const NAV_ITEMS = [
+  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/customers', label: 'Customers', icon: Users, end: false },
+  { to: '/inventory', label: 'Stock', icon: Package, end: false },
+  { to: '/sync', label: 'History', icon: ClipboardList, end: false },
+  { to: '/settings', label: 'Settings', icon: SettingsIcon, end: false },
+]
 
 function AppShell() {
   const navigate = useNavigate()
   const session = getLocalSession()
   const { isOnline, isSyncing, pendingCount, conflictCount, triggerSync } = useAutoSync()
+  const { hasPin } = usePrivacySettings()
+  const [newBillOpen, setNewBillOpen] = useState(false)
+  const [locked, setLocked] = useState(false)
 
   if (!session) {
     return <Navigate to="/login" replace />
@@ -21,73 +52,172 @@ function AppShell() {
     navigate('/login', { replace: true })
   }
 
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `min-h-11 px-3 inline-flex items-center text-xs font-mono uppercase tracking-wider rounded-md transition-colors duration-150 ease-out ${
-      isActive ? 'bg-ink text-paper' : 'text-muted hover:text-ink'
-    }`
+  const badgeVariant =
+    conflictCount > 0 ? 'danger' : isOnline ? 'received' : 'lowStock'
+
+  const statusDot =
+    conflictCount > 0 ? 'bg-destructive' : isOnline ? 'bg-success' : 'bg-warning'
+
+  const statusLabel = isSyncing
+    ? 'Syncing'
+    : conflictCount > 0
+      ? `${conflictCount} conflict`
+      : isOnline
+        ? pendingCount > 0
+          ? `Online · ${pendingCount}`
+          : 'Online'
+        : pendingCount > 0
+          ? `Offline · ${pendingCount}`
+          : 'Offline'
 
   return (
-    <div className="min-h-dvh bg-paper text-ink flex flex-col">
-      <header className="border-b border-border bg-surface px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <span className="font-mono text-xs font-semibold tracking-[0.16em] uppercase">
-            UDHAAR OS
-          </span>
-          <span className="hidden sm:inline font-mono text-xs text-muted">
-            {session.shopName}
+    <div className="min-h-dvh bg-background text-foreground flex overflow-x-hidden">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 shrink-0 bg-card border-r border-border">
+        <div className="h-16 px-6 flex items-center gap-3 border-b border-border/60">
+          <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-[13px] font-bold">
+            U
+          </div>
+          <span className="text-[17px] font-semibold tracking-tight text-foreground">
+            Udhaar OS
           </span>
         </div>
 
-        <nav aria-label="Primary" className="flex items-center gap-1 overflow-x-auto">
-          <NavLink to="/" end className={navLinkClass}>
-            Counter
-          </NavLink>
-          <NavLink to="/customers" className={navLinkClass}>
-            Customers
-          </NavLink>
-          <NavLink to="/inventory" className={navLinkClass}>
-            Inventory
-          </NavLink>
-          <NavLink to="/sync" className={navLinkClass}>
-            Sync {pendingCount > 0 ? `(${pendingCount})` : ''}
-          </NavLink>
+        <div className="px-6 pt-4 pb-2 text-[12px] font-medium uppercase tracking-wider text-muted-foreground truncate">
+          {session.shopName}
+        </div>
+
+        <div className="px-3 pb-3">
+          <Button onClick={() => setNewBillOpen(true)} className="w-full">
+            <Plus className="h-4 w-4" />
+            <span>New bill</span>
+          </Button>
+        </div>
+
+        <nav aria-label="Primary" className="flex-1 px-3 py-1 space-y-1">
+          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  'min-h-11 px-4 rounded-full flex items-center justify-between text-[15px] font-medium transition-colors duration-150',
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-foreground hover:bg-secondary',
+                )
+              }
+            >
+              <span className="flex items-center gap-3">
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                <span>{label}</span>
+              </span>
+              {to === '/sync' && pendingCount > 0 && (
+                <span className="text-[12px] font-semibold tabular-nums opacity-85">
+                  {pendingCount}
+                </span>
+              )}
+            </NavLink>
+          ))}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void triggerSync()}
-            className="min-h-11 px-3 bg-paper border border-border text-xs font-mono uppercase tracking-wider rounded-md inline-flex items-center gap-2 cursor-pointer"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                conflictCount > 0 ? 'bg-accent' : isOnline ? 'bg-emerald-500' : 'bg-amber-400'
-              }`}
-            />
-            <span>
-              {isSyncing
-                ? 'Syncing'
-                : conflictCount > 0
-                  ? `${conflictCount} Conflict`
-                  : isOnline
-                    ? 'Online'
-                    : 'Offline'}
-            </span>
-          </button>
-
-          <button
-            type="button"
+        <div className="p-3 border-t border-border/60 space-y-1">
+          {hasPin && (
+            <Button
+              variant="ghost"
+              onClick={() => setLocked(true)}
+              className="w-full justify-start"
+            >
+              <Lock className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              <span>Lock counter</span>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
             onClick={handleSignOut}
-            className="min-h-11 px-3 bg-paper border border-border text-ink text-xs font-mono uppercase tracking-wider rounded-md transition-colors duration-150 ease-out hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+            className="w-full justify-start text-destructive hover:bg-danger-soft"
           >
-            Sign Out
-          </button>
+            <LogOut className="h-[18px] w-[18px]" strokeWidth={1.8} />
+            <span>Sign out</span>
+          </Button>
         </div>
-      </header>
+      </aside>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6">
-        <Outlet />
-      </main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 min-h-14 px-4 lg:px-8 bg-primary text-primary-foreground flex items-center justify-between gap-3">
+          <span className="lg:hidden text-[16px] font-semibold tracking-tight truncate">
+            {session.shopName || 'Udhaar OS'}
+          </span>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <Button
+              size="sm"
+              onClick={() => setNewBillOpen(true)}
+              className="lg:hidden bg-white text-primary hover:bg-white/90"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Bill</span>
+            </Button>
+
+            {hasPin && (
+              <button
+                type="button"
+                aria-label="Lock counter"
+                onClick={() => setLocked(true)}
+                className="lg:hidden h-8 w-8 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void triggerSync()}
+              className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-full"
+            >
+              <Badge variant={badgeVariant} className="min-h-8 px-3">
+                {isSyncing ? (
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                ) : (
+                  <span className={cn('h-1.5 w-1.5 rounded-full', statusDot)} />
+                )}
+                <span>{statusLabel}</span>
+              </Badge>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full pb-24 lg:pb-8">
+          <Outlet context={{ onLock: () => setLocked(true) }} />
+        </main>
+      </div>
+
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-secondary rounded-t-[24px] border-t border-border/60 px-2 py-2 grid grid-cols-5 gap-1"
+      >
+        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              cn(
+                'min-h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors duration-150',
+                isActive
+                  ? 'bg-primary text-primary-foreground font-semibold'
+                  : 'text-foreground/75',
+              )
+            }
+          >
+            <Icon className="h-5 w-5" strokeWidth={1.8} />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
+      <NewBillSheet open={newBillOpen} onClose={() => setNewBillOpen(false)} />
+      <PinLock locked={locked} onUnlock={() => setLocked(false)} />
     </div>
   )
 }
@@ -108,8 +238,10 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<Counter />} />
           <Route path="/customers" element={<Customers />} />
+          <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/sync" element={<SyncOutbox />} />
+          <Route path="/settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

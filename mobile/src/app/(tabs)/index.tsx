@@ -1,10 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
 import QuickBillModal from '@/components/QuickBillModal'
+import {
+  AmountText,
+  EmptyState,
+  GroupedRow,
+  GroupedSection,
+  IosButton,
+  ScreenHeader,
+  StatusPill,
+} from '@/components/ios'
+import { Palette, Type } from '@/constants/theme'
 import { adjustStock } from '@/db/mutations'
-import { getDashboardStats, useDbTick, type DashboardStats } from '@/db/queries'
+import { getCustomers, getDashboardStats, useDbTick, type DashboardStats } from '@/db/queries'
 import { seedSampleKiranaStore } from '@/db/seed'
-import { formatINR } from '@/lib/format'
+import type { Customer } from '@/types/contract'
 
 const INITIAL_STATS: DashboardStats = {
   totalReceivable: 0,
@@ -17,67 +28,132 @@ const INITIAL_STATS: DashboardStats = {
   conflictCount: 0,
 }
 
-export default function CounterScreen() {
+export default function HomeScreen() {
+  const router = useRouter()
   const tick = useDbTick()
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS)
+  const [topCustomers, setTopCustomers] = useState<Customer[]>([])
   const [quickBillOpen, setQuickBillOpen] = useState(false)
 
   useEffect(() => {
-    void getDashboardStats().then(setStats)
+    void Promise.all([getDashboardStats(), getCustomers('')]).then(([nextStats, customers]) => {
+      setStats(nextStats)
+      const sorted = [...customers]
+        .filter((c) => c.balance > 0)
+        .sort((a, b) => b.balance - a.balance)
+        .slice(0, 5)
+      setTopCustomers(sorted)
+    })
   }, [tick])
+
+  const isEmpty =
+    stats.totalReceivable === 0 &&
+    stats.lowStockProducts.length === 0 &&
+    topCustomers.length === 0
 
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.body}>
-        <View style={styles.heroCard}>
-          <Text style={styles.eyebrow}>TOTAL RECEIVABLE</Text>
-          <Text style={styles.heroAmount}>{formatINR(stats.totalReceivable)}</Text>
-          <View style={styles.rowSplit}>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>TODAY UDHAAR</Text>
-              <Text style={styles.statValue}>{formatINR(stats.todayCredit)}</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>TODAY CASH</Text>
-              <Text style={styles.statValue}>{formatINR(stats.todayCash)}</Text>
-            </View>
+        <ScreenHeader
+          title="Home"
+          trailing={
+            <IosButton
+              label="New bill"
+              onPress={() => setQuickBillOpen(true)}
+              compact
+            />
+          }
+        />
+
+        <GroupedSection>
+          <View style={styles.heroBlock}>
+            <Text style={styles.heroLabel}>Total to collect</Text>
+            <AmountText value={stats.totalReceivable} size="hero" />
           </View>
-        </View>
 
-        <View style={styles.actionRow}>
-          <Pressable onPress={() => setQuickBillOpen(true)} style={styles.primaryBtn}>
-            <Text style={styles.primaryText}>+ QUICK BILL</Text>
-          </Pressable>
-          <Pressable onPress={() => void seedSampleKiranaStore()} style={styles.secondaryBtn}>
-            <Text style={styles.secondaryText}>LOAD SAMPLE KIRANA STORE</Text>
-          </Pressable>
-        </View>
+          <GroupedRow showSeparator>
+            <Text style={styles.rowLabel}>Today credit given</Text>
+            <AmountText value={stats.todayCredit} />
+          </GroupedRow>
+          <GroupedRow showSeparator>
+            <Text style={styles.rowLabel}>Today cash received</Text>
+            <AmountText value={stats.todayCash} tone="received" />
+          </GroupedRow>
+          <GroupedRow showSeparator>
+            <Text style={styles.rowLabel}>This month credit</Text>
+            <AmountText value={stats.monthCredit} />
+          </GroupedRow>
+          <GroupedRow showSeparator>
+            <Text style={styles.rowLabel}>This month received</Text>
+            <AmountText value={stats.monthCash} tone="received" />
+          </GroupedRow>
+        </GroupedSection>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            LOW STOCK ALERTS ({stats.lowStockProducts.length})
-          </Text>
+        {isEmpty && (
+          <GroupedSection>
+            <EmptyState
+              title="No ledger entries yet"
+              description="Load a sample store with customers and stock to try billing and offline sync."
+              actionLabel="Load sample store"
+              onAction={() => void seedSampleKiranaStore()}
+            />
+          </GroupedSection>
+        )}
+
+        <GroupedSection header={`Low stock (${stats.lowStockProducts.length})`}>
           {stats.lowStockProducts.length === 0 ? (
-            <Text style={styles.emptyText}>All products are above threshold.</Text>
+            <GroupedRow>
+              <Text style={styles.mutedText}>All items are above their threshold.</Text>
+            </GroupedRow>
           ) : (
-            stats.lowStockProducts.map((p) => (
-              <View key={p.id} style={styles.alertRow}>
-                <View style={styles.alertInfo}>
-                  <Text style={styles.itemName}>{p.name}</Text>
-                  <Text style={styles.itemMeta}>
-                    {p.stockQty} {p.unit} left (min {p.lowStockThreshold})
-                  </Text>
+            stats.lowStockProducts.map((p, index) => (
+              <GroupedRow key={p.id} showSeparator={index > 0}>
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowTitle}>{p.name}</Text>
+                  <View style={styles.metaRow}>
+                    <StatusPill
+                      label={`${p.stockQty} ${p.unit} left`}
+                      tone={p.stockQty <= 0 ? 'danger' : 'lowStock'}
+                    />
+                    <Text style={styles.rowSub}>Min {p.lowStockThreshold}</Text>
+                  </View>
                 </View>
                 <Pressable
                   onPress={() => void adjustStock(p.id, 10, 'Quick restock')}
-                  style={styles.restockBtn}
+                  style={({ pressed }) => [styles.restockBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.restockText}>+10 RESTOCK</Text>
+                  <Text style={styles.restockText}>Restock +10</Text>
                 </Pressable>
-              </View>
+              </GroupedRow>
             ))
           )}
-        </View>
+        </GroupedSection>
+
+        {topCustomers.length > 0 && (
+          <GroupedSection header="Top balances">
+            {topCustomers.map((c, index) => (
+              <GroupedRow
+                key={c.id}
+                showSeparator={index > 0}
+                onPress={() =>
+                  router.push({ pathname: '/customer/[id]', params: { id: c.id } })
+                }
+              >
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowTitle}>{c.name}</Text>
+                  <Text style={styles.rowSub}>
+                    {c.syncStatus === 'pending'
+                      ? 'Pending sync'
+                      : c.syncStatus === 'conflict'
+                        ? 'Needs review'
+                        : 'Synced'}
+                  </Text>
+                </View>
+                <AmountText value={c.balance} />
+              </GroupedRow>
+            ))}
+          </GroupedSection>
+        )}
       </ScrollView>
 
       <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
@@ -86,76 +162,65 @@ export default function CounterScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7F6F2' },
-  body: { padding: 16, gap: 14 },
-  heroCard: {
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    gap: 8,
-  },
-  eyebrow: { fontSize: 11, fontWeight: '700', color: '#6B675E', letterSpacing: 1 },
-  heroAmount: { fontSize: 30, fontWeight: '700', color: '#141413', fontVariant: ['tabular-nums'] },
-  rowSplit: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  statBox: {
+  container: {
     flex: 1,
-    padding: 10,
-    backgroundColor: '#F7F6F2',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    backgroundColor: Palette.background,
+  },
+  body: {
+    paddingHorizontal: 16,
+    paddingBottom: 32,
+    gap: 20,
+  },
+  heroBlock: {
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 14,
+    gap: 2,
+  },
+  heroLabel: {
+    ...Type.footnote,
+    color: Palette.textSecondary,
+  },
+  rowLabel: {
+    ...Type.body,
+    color: Palette.text,
+  },
+  rowMain: {
+    flex: 1,
     gap: 4,
   },
-  statLabel: { fontSize: 10, fontWeight: '700', color: '#6B675E' },
-  statValue: { fontSize: 15, fontWeight: '700', color: '#141413', fontVariant: ['tabular-nums'] },
-  actionRow: { gap: 10 },
-  primaryBtn: {
-    minHeight: 48,
-    backgroundColor: '#D9480F',
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
+  rowTitle: {
+    ...Type.body,
+    color: Palette.text,
   },
-  primaryText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF', letterSpacing: 0.6 },
-  secondaryBtn: {
-    minHeight: 44,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
+  rowSub: {
+    ...Type.footnote,
+    color: Palette.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  secondaryText: { fontSize: 12, fontWeight: '700', color: '#141413' },
-  card: {
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    gap: 10,
-  },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#6B675E', letterSpacing: 1 },
-  emptyText: { fontSize: 13, color: '#6B675E' },
-  alertRow: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderColor: '#E5E2DA',
+    gap: 8,
   },
-  alertInfo: { flex: 1, paddingRight: 8 },
-  itemName: { fontSize: 14, fontWeight: '600', color: '#141413' },
-  itemMeta: { fontSize: 12, color: '#D9480F', fontVariant: ['tabular-nums'] },
+  mutedText: {
+    ...Type.callout,
+    color: Palette.textSecondary,
+  },
   restockBtn: {
-    minHeight: 40,
+    minHeight: 36,
     paddingHorizontal: 12,
-    backgroundColor: '#141413',
-    borderRadius: 6,
+    borderRadius: 8,
+    backgroundColor: Palette.tintSubtle,
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  restockText: { fontSize: 11, fontWeight: '700', color: '#F7F6F2' },
+  restockText: {
+    ...Type.footnote,
+    fontWeight: '600',
+    color: Palette.tint,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
 })

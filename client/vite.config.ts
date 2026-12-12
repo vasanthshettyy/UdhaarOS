@@ -1,3 +1,4 @@
+import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
@@ -17,9 +18,14 @@ export default defineConfig({
         name: 'Udhaar OS',
         short_name: 'Udhaar OS',
         display: 'standalone',
-        theme_color: '#141413',
-        background_color: '#F7F6F2',
+        theme_color: '#F2F2F7',
+        background_color: '#F2F2F7',
       },
     }),
   ],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
 })
