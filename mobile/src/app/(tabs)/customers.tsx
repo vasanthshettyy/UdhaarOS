@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import ReminderDraftModal from '@/components/ReminderDraftModal'
 import {
   AmountText,
   EmptyState,
@@ -8,15 +9,29 @@ import {
   GroupedSection,
   IosButton,
   ScreenHeader,
+  SegmentedControl,
   Sheet,
   StatusPill,
 } from '@/components/ios'
 import { Palette, Radius, Type } from '@/constants/theme'
 import { upsertCustomer } from '@/db/mutations'
-import { getCustomers, useDbTick } from '@/db/queries'
+import { getAllLedgerHistory, getCustomerDetail, getCustomers, useDbTick } from '@/db/queries'
 import { getAppMeta } from '@/db/sqlite'
-import { maskPhone } from '@/lib/format'
-import type { Customer } from '@/types/contract'
+import {
+  addDaysStr,
+  getAllReminderRules,
+  getFirstOfNextMonthStr,
+  getLocalTodayStr,
+  getNextSundayStr,
+  getSuggestedReminders,
+  saveReminderRules,
+  type CustomerReminderRule,
+  type ReminderFrequency,
+  type SuggestedReminder,
+} from '@/features/reminders/reminderRules'
+import { evaluateCustomerTrust } from '@/features/credit/trustAdvisor'
+import { formatINR, maskPhone } from '@/lib/format'
+import type { Customer, LedgerEntry } from '@/types/contract'
 
 export default function CustomersScreen() {
   const router = useRouter()
@@ -24,6 +39,25 @@ export default function CustomersScreen() {
   const [search, setSearch] = useState('')
   const [maskPii, setMaskPii] = useState(false)
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [entriesByCustomer, setEntriesByCustomer] = useState<Map<string, LedgerEntry[]>>(
+    () => new Map(),
+  )
+  const [rulesMap, setRulesMap] = useState<Record<string, CustomerReminderRule>>({})
+  const [suggested, setSuggested] = useState<SuggestedReminder[]>([])
+  const [section, setSection] = useState<'customers' | 'reminders'>('customers')
+
+  const [draftOpen, setDraftOpen] = useState(false)
+  const [draftCustomer, setDraftCustomer] = useState<Customer | null>(null)
+  const [draftSales, setDraftSales] = useState<LedgerEntry[]>([])
+  const [draftRule, setDraftRule] = useState<CustomerReminderRule | null>(null)
+
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkFilter, setBulkFilter] = useState<'WITH_BALANCE' | 'UNSCHEDULED'>('WITH_BALANCE')
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
+  const [bulkFreq, setBulkFreq] = useState<ReminderFrequency>('WEEKLY')
+  const [bulkDate, setBulkDate] = useState(() => getLocalTodayStr())
+  const [bulkMinTrigger, setBulkMinTrigger] = useState('')
+
   const [addOpen, setAddOpen] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -31,13 +65,65 @@ export default function CustomersScreen() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    void Promise.all([getCustomers(search), getAppMeta<boolean>('maskPii')]).then(
-      ([list, mask]) => {
-        setCustomers(list)
-        setMaskPii(mask === true)
-      },
-    )
+    void Promise.all([
+      getCustomers(search),
+      getAppMeta<boolean>('maskPii'),
+      getAllReminderRules(),
+      getAllLedgerHistory(),
+    ]).then(([list, mask, rules, ledger]) => {
+      const grouped = new Map<string, LedgerEntry[]>()
+      for (const entry of ledger) {
+        const arr = grouped.get(entry.customerId) ?? []
+        arr.push(entry)
+        grouped.set(entry.customerId, arr)
+      }
+      setEntriesByCustomer(grouped)
+      setCustomers(list)
+      setMaskPii(mask === true)
+      setRulesMap(rules)
+      setSuggested(getSuggestedReminders(list, rules, getLocalTodayStr(), ledger))
+    })
   }, [search, tick])
+
+  const openDraftForCustomer = async (customer: Customer) => {
+    const detail = await getCustomerDetail(customer.id)
+    setDraftCustomer(customer)
+    setDraftSales(detail.entries)
+    setDraftRule(rulesMap[customer.id] ?? null)
+    setDraftOpen(true)
+  }
+
+  const bulkCandidates = customers.filter((c) => {
+    if (c.balance <= 0) return false
+    if (bulkFilter === 'UNSCHEDULED') return !rulesMap[c.id]
+    return true
+  })
+
+  const handleSaveBulk = async () => {
+    const ids = Object.keys(selectedIds).filter((id) => selectedIds[id])
+    if (ids.length === 0) return
+    const dateVal = /^\d{4}-\d{2}-\d{2}$/.test(bulkDate.trim())
+      ? bulkDate.trim()
+      : getLocalTodayStr()
+    const parsedDate = new Date(`${dateVal}T00:00:00`)
+    const triggerVal = bulkMinTrigger.trim() ? Number(bulkMinTrigger) : null
+    const nowIso = new Date().toISOString()
+
+    const rules: CustomerReminderRule[] = ids.map((customerId) => ({
+      customerId,
+      frequency: bulkFreq,
+      nextDueDate: dateVal,
+      dayOfWeek: bulkFreq === 'WEEKLY' ? parsedDate.getDay() : undefined,
+      dayOfMonth: bulkFreq === 'MONTHLY' ? Math.min(28, parsedDate.getDate()) : undefined,
+      minBalanceTrigger:
+        triggerVal !== null && !Number.isNaN(triggerVal) ? triggerVal : null,
+      updatedAt: nowIso,
+    }))
+
+    await saveReminderRules(rules)
+    setSelectedIds({})
+    setBulkOpen(false)
+  }
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -70,15 +156,100 @@ export default function CustomersScreen() {
           }
         />
 
-        <TextInput
-          placeholder="Search name or phone"
-          placeholderTextColor={Palette.textSecondary}
-          value={search}
-          onChangeText={setSearch}
-          style={styles.searchInput}
+        <SegmentedControl
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: 'customers', label: `Customers (${customers.length})` },
+            { value: 'reminders', label: `Reminders (${suggested.length})` },
+          ]}
         />
 
-        <GroupedSection>
+        {section === 'reminders' ? (
+          <>
+            <IosButton
+              label="Bulk Schedule Reminders"
+              onPress={() => {
+                setBulkDate(getLocalTodayStr())
+                setSelectedIds({})
+                setBulkOpen(true)
+              }}
+              variant="secondary"
+            />
+
+            {suggested.length === 0 ? (
+              <GroupedSection>
+                <EmptyState
+                  title="No reminders due"
+                  description="Schedule weekly or monthly reminders in bulk, or tap any customer to set a due date."
+                />
+              </GroupedSection>
+            ) : (
+              <View style={styles.suggestedCard}>
+                <View style={styles.suggestedHeader}>
+                  <Text style={styles.suggestedTitle}>
+                    DUE &amp; SUGGESTED ({suggested.length})
+                  </Text>
+                </View>
+
+                {suggested.map((item, idx) => {
+                  const badgeLabel =
+                    item.status === 'OVERDUE'
+                      ? 'OVERDUE'
+                      : item.status === 'DUE_TODAY'
+                        ? 'DUE TODAY'
+                        : item.status === 'UPCOMING'
+                          ? `IN ${item.daysUntilDue ?? 1}D`
+                          : item.status === 'THRESHOLD'
+                            ? 'THRESHOLD'
+                            : 'SUGGESTED'
+                  return (
+                    <View
+                      key={item.customer.id}
+                      style={[styles.suggestedRow, idx > 0 && styles.rowBorder]}
+                    >
+                      <View style={styles.suggestedInfo}>
+                        <Text style={styles.name}>{item.customer.name}</Text>
+                        <View style={styles.badgeLine}>
+                          <StatusPill
+                            label={badgeLabel}
+                            tone={
+                              item.status === 'OVERDUE' || item.status === 'DUE_TODAY'
+                                ? 'danger'
+                                : 'lowStock'
+                            }
+                          />
+                          {item.rule && (
+                            <StatusPill label={item.rule.frequency} tone="online" />
+                          )}
+                          <Text style={styles.pendingAmt}>
+                            {formatINR(item.customer.balance)}
+                          </Text>
+                        </View>
+                      </View>
+                      <Pressable
+                        onPress={() => void openDraftForCustomer(item.customer)}
+                        style={styles.draftBtn}
+                      >
+                        <Text style={styles.draftBtnText}>Draft &amp; Send</Text>
+                      </Pressable>
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </>
+        ) : (
+          <>
+            <TextInput
+              placeholder="Search name or phone"
+              placeholderTextColor={Palette.textSecondary}
+              value={search}
+              onChangeText={setSearch}
+              style={styles.searchInput}
+            />
+
+            <GroupedSection>
           {customers.length === 0 ? (
             <EmptyState
               title="No customers found"
@@ -91,6 +262,13 @@ export default function CustomersScreen() {
               const ratio =
                 c.creditLimit > 0 ? Math.min(1, Math.max(0, c.balance / c.creditLimit)) : 0
               const overLimit = c.creditLimit > 0 && c.balance >= c.creditLimit
+              const trust = evaluateCustomerTrust(c, entriesByCustomer.get(c.id) ?? [])
+              const trustColor =
+                trust.tier === 'Reliable'
+                  ? '#15803D'
+                  : trust.tier === 'Moderate'
+                    ? '#B45309'
+                    : '#B91C1C'
 
               return (
                 <GroupedRow
@@ -103,7 +281,19 @@ export default function CustomersScreen() {
                   <View style={styles.rowBody}>
                     <View style={styles.topRow}>
                       <View style={styles.infoCol}>
-                        <Text style={styles.name}>{c.name}</Text>
+                        <View style={styles.nameTrustRow}>
+                          <Text style={styles.name}>{c.name}</Text>
+                          <View style={[styles.trustPill, { borderColor: trustColor }]}>
+                            <Text style={[styles.trustText, { color: trustColor }]}>
+                              {trust.score} · {trust.tier}
+                            </Text>
+                            {trust.suggestion && (
+                              <View
+                                style={[styles.adviceDot, { backgroundColor: trustColor }]}
+                              />
+                            )}
+                          </View>
+                        </View>
                         <Text style={styles.phone}>{maskPhone(c.phone, maskPii)}</Text>
                       </View>
                       <View style={styles.amountCol}>
@@ -145,7 +335,9 @@ export default function CustomersScreen() {
               )
             })
           )}
-        </GroupedSection>
+            </GroupedSection>
+          </>
+        )}
       </ScrollView>
 
       <Sheet visible={addOpen} title="Add customer" onClose={() => setAddOpen(false)}>
@@ -191,6 +383,146 @@ export default function CustomersScreen() {
           <IosButton label="Save customer" onPress={() => void handleSave()} />
         </ScrollView>
       </Sheet>
+
+      <Sheet visible={bulkOpen} title="Bulk Reminders" onClose={() => setBulkOpen(false)}>
+        <ScrollView contentContainerStyle={styles.sheetBody}>
+          <Text style={styles.bulkLabel}>FREQUENCY</Text>
+          <View style={styles.freqRow}>
+            {(['ONCE', 'WEEKLY', 'MONTHLY'] as ReminderFrequency[]).map((f) => {
+              const active = bulkFreq === f
+              return (
+                <Pressable
+                  key={f}
+                  onPress={() => setBulkFreq(f)}
+                  style={[styles.freqBtn, active && styles.freqBtnActive]}
+                >
+                  <Text style={[styles.freqText, active && styles.freqTextActive]}>
+                    {f === 'ONCE' ? 'One-Time' : f === 'WEEKLY' ? 'Weekly' : 'Monthly'}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+
+          <Text style={styles.bulkLabel}>NEXT DUE DATE</Text>
+          <View style={styles.freqRow}>
+            <Pressable onPress={() => setBulkDate(getLocalTodayStr())} style={styles.presetChip}>
+              <Text style={styles.presetChipText}>Today</Text>
+            </Pressable>
+            <Pressable onPress={() => setBulkDate(addDaysStr(3))} style={styles.presetChip}>
+              <Text style={styles.presetChipText}>+3 Days</Text>
+            </Pressable>
+            <Pressable onPress={() => setBulkDate(getNextSundayStr())} style={styles.presetChip}>
+              <Text style={styles.presetChipText}>Next Sun</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setBulkDate(getFirstOfNextMonthStr())}
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetChipText}>1st Month</Text>
+            </Pressable>
+          </View>
+
+          <TextInput
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor="#A1A1AA"
+            value={bulkDate}
+            onChangeText={setBulkDate}
+            style={styles.bulkInput}
+          />
+
+          <TextInput
+            placeholder="Min pending ₹ trigger (optional)"
+            placeholderTextColor="#A1A1AA"
+            keyboardType="numeric"
+            value={bulkMinTrigger}
+            onChangeText={setBulkMinTrigger}
+            style={styles.bulkInput}
+          />
+
+          <View style={styles.bulkFilterRow}>
+            <Pressable
+              onPress={() => setBulkFilter('WITH_BALANCE')}
+              style={[
+                styles.presetChip,
+                bulkFilter === 'WITH_BALANCE' && styles.freqBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.presetChipText,
+                  bulkFilter === 'WITH_BALANCE' && styles.freqTextActive,
+                ]}
+              >
+                All With Balance
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setBulkFilter('UNSCHEDULED')}
+              style={[
+                styles.presetChip,
+                bulkFilter === 'UNSCHEDULED' && styles.freqBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.presetChipText,
+                  bulkFilter === 'UNSCHEDULED' && styles.freqTextActive,
+                ]}
+              >
+                Unscheduled
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                const next: Record<string, boolean> = {}
+                for (const c of bulkCandidates) next[c.id] = true
+                setSelectedIds(next)
+              }}
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetChipText}>Select All</Text>
+            </Pressable>
+          </View>
+
+          <GroupedSection>
+            {bulkCandidates.map((c, idx) => {
+              const checked = Boolean(selectedIds[c.id])
+              return (
+                <GroupedRow
+                  key={c.id}
+                  showSeparator={idx > 0}
+                  onPress={() =>
+                    setSelectedIds((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
+                  }
+                >
+                  <View style={styles.checkRow}>
+                    <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
+                      {checked && <Text style={styles.checkMark}>✓</Text>}
+                    </View>
+                    <Text style={styles.name}>{c.name}</Text>
+                  </View>
+                  <AmountText value={c.balance} />
+                </GroupedRow>
+              )
+            })}
+          </GroupedSection>
+
+          <IosButton
+            label={`Save Schedule (${Object.values(selectedIds).filter(Boolean).length})`}
+            onPress={() => void handleSaveBulk()}
+          />
+        </ScrollView>
+      </Sheet>
+
+      <ReminderDraftModal
+        visible={draftOpen}
+        onClose={() => setDraftOpen(false)}
+        customer={draftCustomer}
+        recentSales={draftSales}
+        rule={draftRule}
+        maskPii={maskPii}
+      />
     </View>
   )
 }
@@ -232,6 +564,32 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: Palette.text,
   },
+  nameTrustRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  trustPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  trustText: {
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  adviceDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   phone: {
     ...Type.footnote,
     color: Palette.textSecondary,
@@ -261,6 +619,162 @@ const styles = StyleSheet.create({
   barFill: {
     height: 4,
     borderRadius: Radius.pill,
+  },
+  headerBtns: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  suggestedCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  suggestedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#F5F5F7',
+    borderBottomWidth: 1,
+    borderColor: '#DEDEE3',
+  },
+  suggestedTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4A5A8A',
+    letterSpacing: 1,
+  },
+  suggestedToggle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4A5A8A',
+  },
+  suggestedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  suggestedInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  badgeLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  pendingAmt: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4A5A8A',
+    fontVariant: ['tabular-nums'],
+  },
+  draftBtn: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    backgroundColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  draftBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  bulkLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#62626A',
+    letterSpacing: 1,
+  },
+  freqRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  freqBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  freqBtnActive: {
+    backgroundColor: '#4A5A8A',
+    borderColor: '#4A5A8A',
+  },
+  freqText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4A5A8A',
+  },
+  freqTextActive: {
+    color: '#F5F5F7',
+  },
+  presetChip: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#4A5A8A',
+  },
+  bulkInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    fontSize: 13,
+    color: '#4A5A8A',
+  },
+  bulkFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    backgroundColor: '#4A5A8A',
+    borderColor: '#4A5A8A',
+  },
+  checkMark: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   sheetBody: {
     padding: 16,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Network from 'expo-network'
 import { Stack } from 'expo-router'
@@ -25,6 +25,7 @@ export default function RootLayout() {
   const [conflictsOpen, setConflictsOpen] = useState(false)
   const [quickBillOpen, setQuickBillOpen] = useState(false)
   const [shopName, setShopName] = useState('Udhaar OS')
+  const prevOnlineRef = useRef<boolean | null>(null)
 
   useEffect(() => {
     let active = true
@@ -37,7 +38,9 @@ export default function RootLayout() {
       const profile = getMerchantProfile()
       if (active) {
         if (profile?.shopName) setShopName(profile.shopName)
-        setIsOnline(net.isConnected !== false)
+        const initialOnline = net.isConnected !== false
+        prevOnlineRef.current = initialOnline
+        setIsOnline(initialOnline)
         setReady(true)
         await SplashScreen.hideAsync()
       }
@@ -49,10 +52,12 @@ export default function RootLayout() {
       const connected = state.isConnected !== false
       void getAppMeta<boolean>('simulateOffline').then((sim) => {
         const onlineNow = connected && sim !== true
+        const wasOffline = prevOnlineRef.current === false
+        prevOnlineRef.current = onlineNow
         setIsOnline(onlineNow)
-        if (onlineNow) {
+        if (onlineNow && wasOffline) {
           setIsSyncing(true)
-          void runSync().finally(() => setIsSyncing(false))
+          void runSync().catch(() => undefined).finally(() => setIsSyncing(false))
         }
       })
     })
@@ -82,7 +87,7 @@ export default function RootLayout() {
 
   const handleManualSync = () => {
     setIsSyncing(true)
-    void runSync().finally(() => setIsSyncing(false))
+    void runSync().catch(() => undefined).finally(() => setIsSyncing(false))
   }
 
   return (

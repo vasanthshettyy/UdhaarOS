@@ -12,9 +12,8 @@ import {
 } from '@/components/ios'
 import { Palette, Radius, Type } from '@/constants/theme'
 import { adjustStock, upsertProduct } from '@/db/mutations'
-import { getProducts, useDbTick } from '@/db/queries'
+import { getProducts, useDbTick, type ProductWithUsage } from '@/db/queries'
 import { formatINR } from '@/lib/format'
-import type { Product } from '@/types/contract'
 
 type StockFilter = 'all' | 'low'
 
@@ -22,7 +21,7 @@ export default function StockScreen() {
   const tick = useDbTick()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<StockFilter>('all')
-  const [products, setProducts] = useState<Product[]>([])
+  const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [addOpen, setAddOpen] = useState(false)
   const [name, setName] = useState('')
   const [sku, setSku] = useState('')
@@ -97,7 +96,19 @@ export default function StockScreen() {
             />
           ) : (
             products.map((p, index) => {
-              const isLow = p.stockQty <= p.lowStockThreshold
+              const handleThresholdStep = (delta: number) => {
+                const next = Math.max(0, p.lowStockThreshold + delta)
+                void upsertProduct({
+                  id: p.id,
+                  name: p.name,
+                  sku: p.sku,
+                  unit: p.unit,
+                  price: p.price,
+                  stockQty: p.stockQty,
+                  lowStockThreshold: next,
+                })
+              }
+
               return (
                 <GroupedRow key={p.id} showSeparator={index > 0}>
                   <View style={styles.infoCol}>
@@ -107,21 +118,52 @@ export default function StockScreen() {
                     </Text>
                     <View style={styles.statusRow}>
                       <StatusPill
-                        label={`${p.stockQty} ${p.unit}${isLow ? ' low' : ''}`}
-                        tone={p.stockQty <= 0 ? 'danger' : isLow ? 'lowStock' : 'online'}
+                        label={`${p.stockQty} ${p.unit} left`}
+                        tone={p.stockQty <= 0 ? 'danger' : p.isLowStock ? 'lowStock' : 'online'}
                       />
+                      {p.todayUsed > 0 && (
+                        <View style={styles.usedPill}>
+                          <Text style={styles.usedText}>-{p.todayUsed} used today</Text>
+                        </View>
+                      )}
+                      {p.isLowStock && (
+                        <StatusPill
+                          label={p.stockQty <= 0 ? 'OUT OF STOCK' : 'LOW STOCK'}
+                          tone="danger"
+                        />
+                      )}
+                    </View>
+                    <View style={styles.thresholdRow}>
+                      <Text style={styles.thresholdLabel}>Alert at ≤ {p.lowStockThreshold}</Text>
+                      <Pressable
+                        onPress={() => handleThresholdStep(-1)}
+                        style={styles.threshBtn}
+                      >
+                        <Text style={styles.threshBtnText}>-</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleThresholdStep(1)}
+                        style={styles.threshBtn}
+                      >
+                        <Text style={styles.threshBtnText}>+</Text>
+                      </Pressable>
                     </View>
                   </View>
 
                   <View style={styles.steppers}>
                     <Pressable
-                      onPress={() => void adjustStock(p.id, -1, 'Counter adjust')}
-                      style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+                      disabled={p.stockQty <= 0}
+                      onPress={() => void adjustStock(p.id, -1, 'Counter adjust').catch(() => undefined)}
+                      style={({ pressed }) => [
+                        styles.stepBtn,
+                        p.stockQty <= 0 && styles.stepDisabled,
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <Text style={styles.stepText}>-1</Text>
                     </Pressable>
                     <Pressable
-                      onPress={() => void adjustStock(p.id, 5, 'Restock')}
+                      onPress={() => void adjustStock(p.id, 5, 'Restock').catch(() => undefined)}
                       style={({ pressed }) => [styles.stepBtn, styles.stepAdd, pressed && styles.pressed]}
                     >
                       <Text style={[styles.stepText, styles.stepAddText]}>+5</Text>
@@ -246,7 +288,49 @@ const styles = StyleSheet.create({
   },
   statusRow: {
     flexDirection: 'row',
-    marginTop: 2,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  usedPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: '#F7ECEB',
+  },
+  usedText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4A5A8A',
+    fontVariant: ['tabular-nums'],
+  },
+  thresholdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  thresholdLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  threshBtn: {
+    minWidth: 26,
+    minHeight: 26,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    backgroundColor: Palette.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  threshBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Palette.text,
   },
   steppers: {
     flexDirection: 'row',
@@ -275,6 +359,9 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  stepDisabled: {
+    opacity: 0.35,
   },
   sheetBody: {
     padding: 16,

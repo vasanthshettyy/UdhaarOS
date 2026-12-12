@@ -5,6 +5,7 @@ import * as Linking from 'expo-linking'
 import * as LocalAuthentication from 'expo-local-authentication'
 import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
+import { clearLocalDatabase } from '@/db/seed'
 import { deleteAppMeta, getAppMeta, setAppMeta } from '@/db/sqlite'
 import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
@@ -86,11 +87,12 @@ export default function SettingsScreen() {
 
   const handleSignOut = async () => {
     await clearAuthSession()
+    await clearLocalDatabase()
     await deleteAppMeta('lastSyncAt')
     setProfile(null)
     setEmail('')
     setPassword('')
-    setStatusMsg('Signed out. You can now sign in with another account.')
+    setStatusMsg('Signed out. Local cache cleared for next account.')
   }
 
   const handleToggleBioLock = async () => {

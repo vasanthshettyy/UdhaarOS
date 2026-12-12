@@ -28,11 +28,12 @@ import {
   getProducts,
   useDbTick,
   type DashboardStats,
+  type ProductWithUsage,
 } from '@/db/queries'
 import { seedSampleKiranaStore } from '@/db/seed'
 import { roundMoney } from '@/db/sqlite'
 import { formatINR } from '@/lib/format'
-import type { Customer, Product } from '@/types/contract'
+import type { Customer } from '@/types/contract'
 
 const INITIAL_STATS: DashboardStats = {
   totalReceivable: 0,
@@ -50,7 +51,7 @@ export default function HomeScreen() {
   const tick = useDbTick()
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS)
   const [customers, setCustomers] = useState<Customer[]>([])
-  const [products, setProducts] = useState<Product[]>([])
+  const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [quickBillOpen, setQuickBillOpen] = useState(false)
 
   const [entryMode, setEntryMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>('CREDIT_SALE')
@@ -402,17 +403,22 @@ export default function HomeScreen() {
                     <Text style={styles.rowTitle}>{p.name}</Text>
                     <View style={styles.metaRow}>
                       <StatusPill
-                        label={`${p.stockQty} ${p.unit} left`}
-                        tone={p.stockQty <= 0 ? 'danger' : 'lowStock'}
+                        label={p.stockQty <= 0 ? 'OUT OF STOCK' : 'LOW STOCK'}
+                        tone="danger"
                       />
-                      <Text style={styles.rowSub}>Min {p.lowStockThreshold}</Text>
+                      <Text style={styles.rowSub}>
+                        {p.stockQty} {p.unit} left · Min {p.lowStockThreshold}
+                      </Text>
+                      {p.todayUsed > 0 && (
+                        <Text style={styles.usedInline}>-{p.todayUsed} used today</Text>
+                      )}
                     </View>
                   </View>
                   <Pressable
-                    onPress={() => void adjustStock(p.id, 10, 'Quick restock')}
+                    onPress={() => void adjustStock(p.id, 10, 'Quick restock').catch(() => undefined)}
                     style={styles.restockBtn}
                   >
-                    <Text style={styles.restockText}>Restock +10</Text>
+                    <Text style={styles.restockText}>+10 Restock</Text>
                   </Pressable>
                 </GroupedRow>
               ))
@@ -548,7 +554,8 @@ export default function HomeScreen() {
                   <View>
                     <Text style={styles.pickerName}>{p.name}</Text>
                     <Text style={styles.pickerSub}>
-                      {p.stockQty} {p.unit} left • {p.sku}
+                      {p.stockQty <= 0 ? 'OUT OF STOCK' : `${p.stockQty} ${p.unit} left`}
+                      {p.todayUsed > 0 ? ` · -${p.todayUsed} used today` : ''} · {p.sku}
                     </Text>
                   </View>
                   <Text style={styles.pickerRight}>₹{p.price.toFixed(2)}</Text>
@@ -715,7 +722,8 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, gap: 4 },
   rowTitle: { ...Type.body, color: Palette.text },
   rowSub: { ...Type.footnote, color: Palette.textSecondary, fontVariant: ['tabular-nums'] },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  usedInline: { fontSize: 11, fontWeight: '700', color: '#4A5A8A', fontVariant: ['tabular-nums'] },
   mutedText: { ...Type.callout, color: Palette.textSecondary },
   restockBtn: {
     minHeight: 36,

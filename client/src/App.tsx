@@ -15,6 +15,8 @@ import { NewBillSheet } from '@/components/NewBillSheet'
 import PinLock from '@/components/PinLock'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { clearLocalDatabase } from '@/db/seed'
+import { clearAuthSession } from '@/features/auth/authStore'
 import { usePrivacySettings } from '@/features/privacy/pinCrypto'
 import { clearLocalSession, getLocalSession } from '@/lib/localSession'
 import { cn } from '@/lib/utils'
@@ -47,8 +49,10 @@ function AppShell() {
     return <Navigate to="/login" replace />
   }
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     clearLocalSession()
+    await clearAuthSession()
+    await clearLocalDatabase()
     navigate('/login', { replace: true })
   }
 

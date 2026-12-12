@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import ReminderModal from '@/components/ReminderModal'
+import ReminderDraftModal from '@/components/ReminderDraftModal'
 import {
   AmountText,
   EmptyState,
@@ -11,7 +11,18 @@ import {
   StatusPill,
 } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
+import { upsertCustomer } from '@/db/mutations'
 import { getCustomerDetail, useDbTick } from '@/db/queries'
+import { evaluateCustomerTrust } from '@/features/credit/trustAdvisor'
+import {
+  addDaysStr,
+  deleteReminderRule,
+  getAllReminderRules,
+  getLocalTodayStr,
+  saveReminderRules,
+  type CustomerReminderRule,
+  type ReminderFrequency,
+} from '@/features/reminders/reminderRules'
 import { getAppMeta } from '@/db/sqlite'
 import { formatTime, maskPhone } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
@@ -24,16 +35,29 @@ export default function CustomerDetailScreen() {
   const [entries, setEntries] = useState<LedgerEntry[]>([])
   const [maskPii, setMaskPii] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
+  const [savedRule, setSavedRule] = useState<CustomerReminderRule | null>(null)
+  const [frequency, setFrequency] = useState<ReminderFrequency>('WEEKLY')
+  const [dueDate, setDueDate] = useState('')
+  const [minTrigger, setMinTrigger] = useState('')
+  const [editingRule, setEditingRule] = useState(false)
+  const [ruleStatusMsg, setRuleStatusMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (!id) return
-    void Promise.all([getCustomerDetail(id), getAppMeta<boolean>('maskPii')]).then(
-      ([detail, mask]) => {
-        setCustomer(detail.customer)
-        setEntries(detail.entries)
-        setMaskPii(mask === true)
-      },
-    )
+    void Promise.all([
+      getCustomerDetail(id),
+      getAppMeta<boolean>('maskPii'),
+      getAllReminderRules(),
+    ]).then(([detail, mask, rulesMap]) => {
+      const rule = rulesMap[id] ?? null
+      setCustomer(detail.customer)
+      setEntries(detail.entries)
+      setMaskPii(mask === true)
+      setSavedRule(rule)
+      setFrequency(rule?.frequency ?? 'WEEKLY')
+      setDueDate(rule?.nextDueDate ?? getLocalTodayStr())
+      setMinTrigger(rule?.minBalanceTrigger != null ? String(rule.minBalanceTrigger) : '')
+    })
   }, [id, tick])
 
   if (!customer) {
@@ -75,13 +99,202 @@ export default function CustomerDetailScreen() {
               {maskPhone(customer.phone, maskPii)} · Limit {Math.round(customer.creditLimit)}
             </Text>
           </View>
-          <View style={styles.actionWrap}>
-            <IosButton
-              label="Send UPI reminder"
-              onPress={() => setReminderOpen(true)}
-            />
-          </View>
+          {customer.balance > 0 && (
+            <View style={styles.actionWrap}>
+              <IosButton
+                label="Send Itemized Reminder"
+                onPress={() => setReminderOpen(true)}
+              />
+            </View>
+          )}
         </GroupedSection>
+
+        {(() => {
+          const trust = evaluateCustomerTrust(customer, entries)
+          const trustColor =
+            trust.tier === 'Reliable'
+              ? '#15803D'
+              : trust.tier === 'Moderate'
+                ? '#B45309'
+                : '#B91C1C'
+          const scorePct = Math.max(0, Math.min(100, trust.score))
+
+          const handleApplyLimit = async () => {
+            if (!trust.suggestion) return
+            await upsertCustomer({
+              id: customer.id,
+              name: customer.name,
+              phone: customer.phone,
+              creditLimit: trust.suggestion.recommendedLimit,
+            })
+          }
+
+          return (
+            <GroupedSection header="Credit Health">
+              <View style={styles.trustCard}>
+                <View style={styles.trustHeader}>
+                  <Text style={[styles.trustScore, { color: trustColor }]}>
+                    {trust.score} / 100
+                  </Text>
+                  <View style={[styles.tierBadge, { borderColor: trustColor }]}>
+                    <Text style={[styles.tierText, { color: trustColor }]}>{trust.tier}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.utilTrack}>
+                  <View
+                    style={[
+                      styles.utilFill,
+                      { width: `${scorePct}%`, backgroundColor: trustColor },
+                    ]}
+                  />
+                </View>
+
+                <Text style={styles.trustReason}>{trust.reason}</Text>
+
+                {trust.suggestion && (
+                  <View style={styles.adviceBox}>
+                    <Text style={styles.adviceNote}>{trust.suggestion.note}</Text>
+                    <Pressable
+                      onPress={() => void handleApplyLimit()}
+                      style={styles.adviceBtn}
+                    >
+                      <Text style={styles.adviceBtnText}>
+                        Apply: {trust.suggestion.label}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            </GroupedSection>
+          )
+        })()}
+
+        {customer.balance > 0 && (() => {
+          const handleSaveRule = async () => {
+            setRuleStatusMsg(null)
+            const trimmedDate = dueDate.trim() || getLocalTodayStr()
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate)) {
+              setRuleStatusMsg('Use YYYY-MM-DD format for due date.')
+              return
+            }
+            const parsedDate = new Date(`${trimmedDate}T00:00:00`)
+            const parsedTrigger = minTrigger.trim() ? Number(minTrigger) : null
+            await saveReminderRules([
+              {
+                customerId: customer.id,
+                frequency,
+                nextDueDate: trimmedDate,
+                dayOfWeek: frequency === 'WEEKLY' ? parsedDate.getDay() : undefined,
+                dayOfMonth:
+                  frequency === 'MONTHLY' ? Math.min(28, parsedDate.getDate()) : undefined,
+                minBalanceTrigger:
+                  parsedTrigger !== null && !Number.isNaN(parsedTrigger) ? parsedTrigger : null,
+                updatedAt: new Date().toISOString(),
+              },
+            ])
+            setEditingRule(false)
+            setRuleStatusMsg('Reminder rule saved.')
+          }
+          const handleClearRule = async () => {
+            await deleteReminderRule(customer.id)
+            setDueDate(getLocalTodayStr())
+            setMinTrigger('')
+            setEditingRule(false)
+            setRuleStatusMsg('Reminder cleared.')
+          }
+          return (
+            <GroupedSection header="Payment Reminder">
+              <View style={styles.reminderCard}>
+                <View style={styles.ruleTopRow}>
+                  {savedRule ? (
+                    <StatusPill
+                      label={`${savedRule.frequency} • ${savedRule.nextDueDate}`}
+                      tone={savedRule.nextDueDate <= getLocalTodayStr() ? 'danger' : 'online'}
+                    />
+                  ) : (
+                    <Text style={styles.fieldHint}>No recurring schedule set</Text>
+                  )}
+                  <Pressable onPress={() => setEditingRule((prev) => !prev)}>
+                    <Text style={styles.editLink}>
+                      {editingRule ? 'Close' : 'Edit Schedule'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {editingRule && (
+                  <>
+                    <View style={styles.presetRow}>
+                      {(['ONCE', 'WEEKLY', 'MONTHLY'] as ReminderFrequency[]).map((f) => {
+                        const active = frequency === f
+                        return (
+                          <Pressable
+                            key={f}
+                            onPress={() => setFrequency(f)}
+                            style={[styles.presetBtn, active && styles.presetBtnActive]}
+                          >
+                            <Text style={[styles.presetText, active && styles.presetTextActive]}>
+                              {f === 'ONCE' ? 'One-Time' : f === 'WEEKLY' ? 'Weekly' : 'Monthly'}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
+                    </View>
+
+                    <View style={styles.presetRow}>
+                      <Pressable
+                        onPress={() => setDueDate(getLocalTodayStr())}
+                        style={styles.presetBtn}
+                      >
+                        <Text style={styles.presetText}>Today</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDueDate(addDaysStr(3))}
+                        style={styles.presetBtn}
+                      >
+                        <Text style={styles.presetText}>+3 Days</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDueDate(addDaysStr(7))}
+                        style={styles.presetBtn}
+                      >
+                        <Text style={styles.presetText}>+7 Days</Text>
+                      </Pressable>
+                    </View>
+
+                    <TextInput
+                      placeholder="Custom due date (YYYY-MM-DD)"
+                      placeholderTextColor="#A1A1AA"
+                      value={dueDate}
+                      onChangeText={setDueDate}
+                      style={styles.ruleInput}
+                    />
+
+                    <TextInput
+                      placeholder="Alert when due ≥ ₹ (e.g. 1000)"
+                      placeholderTextColor="#A1A1AA"
+                      keyboardType="numeric"
+                      value={minTrigger}
+                      onChangeText={setMinTrigger}
+                      style={styles.ruleInput}
+                    />
+
+                    <View style={styles.ruleActions}>
+                      <Pressable onPress={() => void handleSaveRule()} style={styles.saveRuleBtn}>
+                        <Text style={styles.saveRuleText}>Save Reminder</Text>
+                      </Pressable>
+                      <Pressable onPress={() => void handleClearRule()} style={styles.clearRuleBtn}>
+                        <Text style={styles.clearRuleText}>Clear</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+
+                {ruleStatusMsg && <Text style={styles.ruleMsg}>{ruleStatusMsg}</Text>}
+              </View>
+            </GroupedSection>
+          )
+        })()}
 
         <GroupedSection header={`Ledger (${entries.length})`}>
           {entries.length === 0 ? (
@@ -116,11 +329,13 @@ export default function CustomerDetailScreen() {
         </GroupedSection>
       </ScrollView>
 
-      <ReminderModal
+      <ReminderDraftModal
         visible={reminderOpen}
         onClose={() => setReminderOpen(false)}
         customer={customer}
         recentSales={entries}
+        rule={savedRule}
+        maskPii={maskPii}
       />
     </View>
   )
@@ -158,6 +373,166 @@ const styles = StyleSheet.create({
   },
   navSpacer: {
     width: 52,
+  },
+  reminderCard: {
+    padding: 14,
+    gap: 10,
+  },
+  ruleTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  editLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4A5A8A',
+  },
+  presetBtnActive: {
+    backgroundColor: '#4A5A8A',
+    borderColor: '#4A5A8A',
+  },
+  presetTextActive: {
+    color: '#F5F5F7',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+  },
+  fieldHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  presetBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4A5A8A',
+  },
+  ruleInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+    fontSize: 13,
+    color: '#4A5A8A',
+  },
+  ruleMsg: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4A5A8A',
+  },
+  ruleActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  saveRuleBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    backgroundColor: '#4A5A8A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveRuleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  clearRuleBtn: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearRuleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4A5A8A',
+  },
+  trustCard: {
+    padding: 14,
+    gap: 10,
+  },
+  trustHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  trustScore: {
+    fontSize: 22,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  tierBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  tierText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  utilTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#ECEEF5',
+    overflow: 'hidden',
+  },
+  utilFill: {
+    height: 6,
+    borderRadius: 999,
+  },
+  trustReason: {
+    fontSize: 12,
+    color: '#62626A',
+    fontVariant: ['tabular-nums'],
+  },
+  adviceBox: {
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+    gap: 8,
+  },
+  adviceNote: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1D1D1F',
+  },
+  adviceBtn: {
+    minHeight: 44,
+    borderRadius: 8,
+    backgroundColor: '#4A5A8A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adviceBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   body: {
     padding: 16,

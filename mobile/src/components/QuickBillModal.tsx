@@ -12,10 +12,10 @@ import {
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { recordCashPayment, recordCreditSale } from '../db/mutations'
-import { getCustomers, getProducts, useDbTick } from '../db/queries'
+import { getCustomers, getProducts, useDbTick, type ProductWithUsage } from '../db/queries'
 import { roundMoney } from '../db/sqlite'
 import { formatINR } from '../lib/format'
-import type { Customer, Product } from '../types/contract'
+import type { Customer } from '../types/contract'
 
 interface QuickBillModalProps {
   visible: boolean
@@ -32,7 +32,7 @@ export default function QuickBillModal({
 }: QuickBillModalProps) {
   const tick = useDbTick()
   const [customers, setCustomers] = useState<Customer[]>([])
-  const [products, setProducts] = useState<Product[]>([])
+  const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [mode, setMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>(defaultMode)
   const [customerId, setCustomerId] = useState(defaultCustomerId)
   const [selectedItems, setSelectedItems] = useState<Array<{ productId: string; qty: number }>>([])
@@ -86,7 +86,7 @@ export default function QuickBillModal({
       p.sku.toLowerCase().includes(productSearch.toLowerCase()),
   )
 
-  const addProduct = (product: Product) => {
+  const addProduct = (product: ProductWithUsage) => {
     if (product.stockQty <= 0) return
     setSelectedItems((prev) => {
       const exists = prev.find((item) => item.productId === product.id)
@@ -216,9 +216,21 @@ export default function QuickBillModal({
                     >
                       <View style={styles.itemInfo}>
                         <Text style={styles.itemName}>{p.name}</Text>
-                        <Text style={styles.itemMeta}>
-                          {formatINR(p.price)}/{p.unit} · {p.stockQty} left
-                        </Text>
+                        <View style={styles.itemMetaRow}>
+                          <Text style={styles.itemMeta}>
+                            {formatINR(p.price)}/{p.unit} · {p.stockQty} left
+                          </Text>
+                          {p.todayUsed > 0 && (
+                            <View style={styles.usedBadge}>
+                              <Text style={styles.usedBadgeText}>-{p.todayUsed} used today</Text>
+                            </View>
+                          )}
+                          {p.stockQty <= 0 && (
+                            <View style={styles.outBadge}>
+                              <Text style={styles.outBadgeText}>OUT OF STOCK</Text>
+                            </View>
+                          )}
+                        </View>
                       </View>
 
                       {chosen ? (
@@ -435,9 +447,29 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   itemBorder: { borderTopWidth: 1, borderColor: '#DEDEE3' },
-  itemInfo: { flex: 1, paddingRight: 8, gap: 2 },
+  itemInfo: { flex: 1, paddingRight: 8, gap: 4 },
   itemName: { fontSize: 14, fontWeight: '600', color: '#1D1D1F' },
+  itemMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   itemMeta: { fontSize: 12, color: '#62626A', fontVariant: ['tabular-nums'] },
+  usedBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: '#F7ECEB',
+  },
+  usedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#D9480F',
+    fontVariant: ['tabular-nums'],
+  },
+  outBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: '#F7ECEB',
+  },
+  outBadgeText: { fontSize: 10, fontWeight: '700', color: '#A2423C' },
   plusCircle: {
     width: 34,
     height: 34,

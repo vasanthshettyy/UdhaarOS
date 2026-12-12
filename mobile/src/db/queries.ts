@@ -9,15 +9,84 @@ import type {
   SyncMutation,
 } from '../types/contract'
 
+export interface ProductWithUsage extends Product {
+  todayUsed: number
+  todayOpeningStock: number
+  isLowStock: boolean
+}
+
 export interface DashboardStats {
   totalReceivable: number
   todayCredit: number
   todayCash: number
   monthCredit: number
   monthCash: number
-  lowStockProducts: Product[]
+  lowStockProducts: ProductWithUsage[]
   pendingSyncCount: number
   conflictCount: number
+}
+
+function toLocalDateKey(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+async function computeTodayUsageMap(): Promise<Map<string, number>> {
+  const db = await getDb()
+  const todayKey = toLocalDateKey(new Date().toISOString())
+  const [rawEntries, rawAdjustLogs] = await Promise.all([
+    db.getAllAsync<Record<string, unknown>>('SELECT type, items, createdAt FROM ledger_entries'),
+    db.getAllAsync<Record<string, unknown>>(
+      "SELECT entityId, before, after, timestamp FROM audit_logs WHERE action = 'STOCK_ADJUST'",
+    ),
+  ])
+
+  const usageMap = new Map<string, number>()
+
+  for (const row of rawEntries) {
+    const entryType = String(row.type)
+    if (entryType !== 'CREDIT_SALE' && entryType !== 'CASH_SALE') continue
+    if (toLocalDateKey(String(row.createdAt)) !== todayKey) continue
+    const items = JSON.parse(String(row.items || '[]')) as LedgerEntry['items']
+    for (const item of items) {
+      const qty = Number(item.qty || 0)
+      if (qty > 0 && item.productId) {
+        usageMap.set(item.productId, (usageMap.get(item.productId) ?? 0) + qty)
+      }
+    }
+  }
+
+  for (const row of rawAdjustLogs) {
+    if (toLocalDateKey(String(row.timestamp)) !== todayKey) continue
+    const productId = String(row.entityId || '')
+    if (!productId) continue
+    const before = row.before ? (JSON.parse(String(row.before)) as Record<string, unknown>) : null
+    const after = row.after ? (JSON.parse(String(row.after)) as Record<string, unknown>) : null
+    const beforeQty = Number(before?.stockQty)
+    const afterQty = Number(after?.stockQty)
+    if (!Number.isNaN(beforeQty) && !Number.isNaN(afterQty)) {
+      const delta = afterQty - beforeQty
+      if (delta < 0) {
+        usageMap.set(productId, (usageMap.get(productId) ?? 0) + Math.abs(delta))
+      }
+    }
+  }
+
+  return usageMap
+}
+
+function attachUsage(product: Product, usageMap: Map<string, number>): ProductWithUsage {
+  const todayUsed = usageMap.get(product.id) ?? 0
+  return {
+    ...product,
+    todayUsed,
+    todayOpeningStock: product.stockQty + todayUsed,
+    isLowStock: product.stockQty <= product.lowStockThreshold,
+  }
 }
 
 export function useDbTick(): number {
@@ -58,7 +127,7 @@ function parseAuditRow(row: Record<string, unknown>): AuditLog {
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   const db = await getDb()
-  const [customers, products, entries, pendingRow, conflictRow] = await Promise.all([
+  const [customers, products, entries, pendingRow, conflictRow, usageMap] = await Promise.all([
     db.getAllAsync<Customer>('SELECT * FROM customers'),
     db.getAllAsync<Product>('SELECT * FROM products'),
     db.getAllAsync<Record<string, unknown>>('SELECT * FROM ledger_entries'),
@@ -68,11 +137,12 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     db.getFirstAsync<{ count: number }>(
       "SELECT COUNT(*) as count FROM sync_queue WHERE status = 'conflict'",
     ),
+    computeTodayUsageMap(),
   ])
 
   const now = new Date()
-  const todayPrefix = now.toISOString().slice(0, 10)
-  const monthPrefix = now.toISOString().slice(0, 7)
+  const todayKey = toLocalDateKey(now.toISOString())
+  const monthPrefix = todayKey.slice(0, 7)
 
   let totalReceivable = 0
   for (const c of customers) {
@@ -86,8 +156,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 
   for (const raw of entries) {
     const entry = parseEntryRow(raw)
-    const isToday = entry.createdAt.startsWith(todayPrefix)
-    const isMonth = entry.createdAt.startsWith(monthPrefix)
+    const entryKey = toLocalDateKey(entry.createdAt)
+    const isToday = entryKey === todayKey
+    const isMonth = entryKey.startsWith(monthPrefix)
     if (entry.type === 'CREDIT_SALE') {
       if (isToday) todayCredit += entry.amount
       if (isMonth) monthCredit += entry.amount
@@ -97,13 +168,15 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     }
   }
 
+  const enrichedProducts = products.map((p) => attachUsage(p, usageMap))
+
   return {
     totalReceivable: roundMoney(totalReceivable),
     todayCredit: roundMoney(todayCredit),
     todayCash: roundMoney(todayCash),
     monthCredit: roundMoney(monthCredit),
     monthCash: roundMoney(monthCash),
-    lowStockProducts: products.filter((p) => p.stockQty <= p.lowStockThreshold),
+    lowStockProducts: enrichedProducts.filter((p) => p.isLowStock),
     pendingSyncCount: pendingRow?.count ?? 0,
     conflictCount: conflictRow?.count ?? 0,
   }
@@ -136,15 +209,23 @@ export async function getCustomerDetail(
   }
 }
 
-export async function getProducts(search: string, lowStockOnly: boolean): Promise<Product[]> {
+export async function getProducts(
+  search: string,
+  lowStockOnly: boolean,
+): Promise<ProductWithUsage[]> {
   const db = await getDb()
-  const all = await db.getAllAsync<Product>('SELECT * FROM products ORDER BY name ASC')
+  const [all, usageMap] = await Promise.all([
+    db.getAllAsync<Product>('SELECT * FROM products ORDER BY name ASC'),
+    computeTodayUsageMap(),
+  ])
   const term = search.trim().toLowerCase()
-  return all.filter((p) => {
-    if (lowStockOnly && p.stockQty > p.lowStockThreshold) return false
-    if (!term) return true
-    return p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term)
-  })
+  return all
+    .map((p) => attachUsage(p, usageMap))
+    .filter((p) => {
+      if (lowStockOnly && !p.isLowStock) return false
+      if (!term) return true
+      return p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term)
+    })
 }
 
 export async function getAuditLogs(filter: AuditAction | 'ALL'): Promise<AuditLog[]> {

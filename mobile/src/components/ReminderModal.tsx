@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Svg, { Rect } from 'react-native-svg'
 import { getMerchantProfile } from '../lib/authStore'
@@ -56,17 +56,40 @@ export default function ReminderModal({
     [upiId, shopName, customer],
   )
 
-  const [draft, setDraft] = useState(() =>
-    buildReminderDraft({ shopName, customer, recentSales, upiLink }),
-  )
+  const [draft, setDraft] = useState('')
+
+  useEffect(() => {
+    if (visible) {
+      setDraft(buildReminderDraft({ shopName, customer, recentSales, upiLink }))
+    }
+  }, [visible, shopName, customer, recentSales, upiLink])
 
   const qrGrid = useMemo(() => buildQrGrid(upiLink), [upiLink])
+  const cleanPhone = customer.phone.replace(/\D/g, '').slice(-10)
+
+  const handleSendWhatsApp = async () => {
+    const appUrl = `whatsapp://send?phone=91${cleanPhone}&text=${encodeURIComponent(draft)}`
+    try {
+      const supported = await Linking.canOpenURL(appUrl)
+      if (supported) {
+        await Linking.openURL(appUrl)
+        return
+      }
+    } catch {
+      // fallback below
+    }
+    await Linking.openURL(buildWhatsAppShareUrl(customer.phone, draft))
+  }
+
+  const handleSendSms = async () => {
+    await Linking.openURL(`sms:${cleanPhone}?body=${encodeURIComponent(draft)}`)
+  }
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.title}>UPI Reminder • {customer.name}</Text>
+          <Text style={styles.title}>Itemized Reminder • {customer.name}</Text>
           <Pressable onPress={onClose} style={styles.closeBtn}>
             <Text style={styles.closeText}>CLOSE</Text>
           </Pressable>
@@ -92,7 +115,7 @@ export default function ReminderModal({
             </View>
           </View>
 
-          <Text style={styles.metaLabel}>MESSAGE DRAFT</Text>
+          <Text style={styles.metaLabel}>EDITABLE ITEMIZED DRAFT</Text>
           <TextInput
             multiline
             value={draft}
@@ -101,16 +124,13 @@ export default function ReminderModal({
           />
 
           <View style={styles.actions}>
-            <Pressable
-              onPress={() => void Linking.openURL(buildWhatsAppShareUrl(customer.phone, draft))}
-              style={styles.primaryBtn}
-            >
-              <Text style={styles.primaryText}>SHARE ON WHATSAPP</Text>
+            <Pressable onPress={() => void handleSendWhatsApp()} style={styles.primaryBtn}>
+              <Text style={styles.primaryText}>SEND VIA WHATSAPP</Text>
             </Pressable>
-            <Pressable
-              onPress={() => void Linking.openURL(upiLink)}
-              style={styles.secondaryBtn}
-            >
+            <Pressable onPress={() => void handleSendSms()} style={styles.smsBtn}>
+              <Text style={styles.smsText}>SEND VIA SMS</Text>
+            </Pressable>
+            <Pressable onPress={() => void Linking.openURL(upiLink)} style={styles.secondaryBtn}>
               <Text style={styles.secondaryText}>OPEN UPI LINK</Text>
             </Pressable>
           </View>
@@ -132,7 +152,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: '#E5E2DA',
   },
-  title: { fontSize: 16, fontWeight: '700', color: '#141413' },
+  title: { fontSize: 16, fontWeight: '700', color: '#141413', flex: 1, paddingRight: 8 },
   closeBtn: {
     minHeight: 40,
     paddingHorizontal: 12,
@@ -159,7 +179,7 @@ const styles = StyleSheet.create({
   balance: { fontSize: 22, fontWeight: '700', color: '#141413', fontVariant: ['tabular-nums'] },
   phone: { fontSize: 13, color: '#6B675E' },
   textarea: {
-    minHeight: 140,
+    minHeight: 150,
     padding: 12,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -178,6 +198,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  smsBtn: {
+    minHeight: 48,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#141413',
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  smsText: { fontSize: 13, fontWeight: '700', color: '#141413' },
   secondaryBtn: {
     minHeight: 48,
     backgroundColor: '#141413',
