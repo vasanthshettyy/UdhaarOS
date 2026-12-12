@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   actions: { gap: 10, marginTop: 8 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: '#D9480F',
+    backgroundColor: '#4A5A8A',
     borderRadius: 6,
     justifyContent: 'center',
     alignItems: 'center',

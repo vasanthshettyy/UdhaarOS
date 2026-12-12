@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import {
   Modal,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -17,6 +18,17 @@ interface SheetProps {
 }
 
 export function Sheet({ visible, title, onClose, children }: SheetProps) {
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 8,
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 70 || gesture.vy > 0.8) {
+          onClose()
+        }
+      },
+    }),
+  ).current
+
   return (
     <Modal
       visible={visible}
@@ -25,14 +37,16 @@ export function Sheet({ visible, title, onClose, children }: SheetProps) {
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.handleWrap}>
-          <View style={styles.handle} />
-        </View>
-        <View style={styles.header}>
-          <Text style={styles.title}>{title}</Text>
-          <Pressable onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>Done</Text>
-          </Pressable>
+        <View {...panResponder.panHandlers}>
+          <View style={styles.handleWrap}>
+            <View style={styles.handle} />
+          </View>
+          <View style={styles.header}>
+            <Text style={styles.title}>{title}</Text>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Text style={styles.closeText}>Done</Text>
+            </Pressable>
+          </View>
         </View>
         <View style={styles.body}>{children}</View>
       </SafeAreaView>
@@ -72,12 +86,17 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     minHeight: 36,
-    paddingHorizontal: 8,
+    paddingHorizontal: 14,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    backgroundColor: '#F5F5F7',
     justifyContent: 'center',
+    alignItems: 'center',
   },
   closeText: {
-    ...Type.body,
-    fontWeight: '600',
+    ...Type.footnote,
+    fontWeight: '700',
     color: Palette.tint,
   },
   body: {

@@ -1,253 +1,657 @@
-import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  EmptyState,
-  GroupedRow,
-  GroupedSection,
-  IosButton,
-  ScreenHeader,
-  SegmentedControl,
-  Sheet,
-  StatusPill,
-} from '@/components/ios'
-import { Palette, Radius, Type } from '@/constants/theme'
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { Sheet } from '@/components/ios'
 import { adjustStock, upsertProduct } from '@/db/mutations'
-import { getProducts, useDbTick, type ProductWithUsage } from '@/db/queries'
+import { getAllLedgerHistory, getProducts, useDbTick, type ProductWithUsage } from '@/db/queries'
+import {
+  CATEGORY_PRESETS,
+  computeInventoryInsights,
+  getProductCategoryMap,
+  inferProductCategory,
+  saveProductCategory,
+} from '@/features/inventory/inventoryInsights'
+import { localizeProductName } from '@/i18n/hindiLocalizer'
+import { localizeProductNameKn } from '@/i18n/kannadaLocalizer'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { formatINR } from '@/lib/format'
+import type { LedgerEntry } from '@/types/contract'
 
-type StockFilter = 'all' | 'low'
+type InventoryTab = 'all' | 'low' | 'insights'
+const UNIT_CHIPS = ['pcs', 'kg', 'ltr', 'pkt']
+const THRESHOLD_CHIPS = [3, 5, 10]
+const STOCK_QUICK_CHIPS = [5, 10, 25]
 
 export default function StockScreen() {
+  const { t, displayProduct, displayCategory, displayUnit } = useTranslation()
   const tick = useDbTick()
+
+  const [tab, setTab] = useState<InventoryTab>('all')
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<StockFilter>('all')
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL')
   const [products, setProducts] = useState<ProductWithUsage[]>([])
-  const [addOpen, setAddOpen] = useState(false)
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
+  const [categoryMap, setCategoryMap] = useState<Record<string, string>>({})
+
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingProduct, setEditingProduct] = useState<ProductWithUsage | null>(null)
   const [name, setName] = useState('')
-  const [sku, setSku] = useState('')
-  const [unit, setUnit] = useState('kg')
+  const [category, setCategory] = useState<string>(CATEGORY_PRESETS[0])
   const [price, setPrice] = useState('')
   const [stockQty, setStockQty] = useState('')
+  const [unit, setUnit] = useState('pcs')
   const [threshold, setThreshold] = useState('5')
   const [error, setError] = useState('')
 
   useEffect(() => {
-    void getProducts(search, filter === 'low').then(setProducts)
-  }, [search, filter, tick])
+    void Promise.all([
+      getProducts('', false),
+      getAllLedgerHistory(),
+      getProductCategoryMap(),
+    ]).then(([prodList, entries, catMap]) => {
+      setProducts(prodList)
+      setLedgerEntries(entries)
+      setCategoryMap(catMap)
+    })
+  }, [tick])
 
-  const handleSave = async () => {
-    if (!name.trim() || !sku.trim()) {
-      setError('Enter both a product name and SKU.')
+  const insights = useMemo(
+    () => computeInventoryInsights(products, ledgerEntries),
+    [products, ledgerEntries],
+  )
+
+  const lowAndEmptyList = useMemo(
+    () => [...insights.outOfStock, ...insights.lowStock],
+    [insights],
+  )
+
+  const allCategories = useMemo(() => {
+    const set = new Set<string>(CATEGORY_PRESETS)
+    for (const val of Object.values(categoryMap)) {
+      if (val) set.add(val)
+    }
+    return Array.from(set)
+  }, [categoryMap])
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return products.filter((p) => {
+      const cat = inferProductCategory(p.name, p.sku, categoryMap, p.id)
+      if (selectedCategory !== 'ALL' && cat !== selectedCategory) return false
+      if (!q) return true
+      return (
+        p.name.toLowerCase().includes(q) ||
+        localizeProductNameKn(p.name).toLowerCase().includes(q) ||
+        localizeProductName(p.name, 'hi').toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q)
+      )
+    })
+  }, [products, search, selectedCategory, categoryMap])
+
+  const openAddModal = () => {
+    setEditingProduct(null)
+    setName('')
+    setCategory(CATEGORY_PRESETS[0])
+    setPrice('')
+    setStockQty('')
+    setUnit('pcs')
+    setThreshold('5')
+    setError('')
+    setModalOpen(true)
+  }
+
+  const openEditModal = (p: ProductWithUsage) => {
+    setEditingProduct(p)
+    setName(p.name)
+    setCategory(inferProductCategory(p.name, p.sku, categoryMap, p.id))
+    setPrice(String(p.price))
+    setStockQty(String(p.stockQty))
+    setUnit(p.unit || 'pcs')
+    setThreshold(String(p.lowStockThreshold))
+    setError('')
+    setModalOpen(true)
+  }
+
+  const handleSaveItem = async () => {
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      setError('Enter an item name.')
       return
     }
     setError('')
-    await upsertProduct({
-      name: name.trim(),
-      sku: sku.trim(),
-      unit: unit.trim() || 'unit',
+    const sku =
+      editingProduct?.sku ||
+      `${trimmedName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'ITEM'}-${Date.now().toString(36).slice(-4).toUpperCase()}`
+
+    const saved = await upsertProduct({
+      id: editingProduct?.id,
+      name: trimmedName,
+      sku,
+      unit: unit.trim() || 'pcs',
       price: Math.max(0, Number(price) || 0),
       stockQty: Math.max(0, Number(stockQty) || 0),
       lowStockThreshold: Math.max(0, Number(threshold) || 5),
     })
-    setName('')
-    setSku('')
-    setPrice('')
-    setStockQty('')
-    setThreshold('5')
-    setAddOpen(false)
+    await saveProductCategory(saved.id, category)
+    setCategoryMap((prev) => ({ ...prev, [saved.id]: category }))
+    setModalOpen(false)
+  }
+
+  const handleShareOrderList = async () => {
+    if (lowAndEmptyList.length === 0) return
+    const lines = [
+      'Restock Order List:',
+      ...lowAndEmptyList.map(
+        (p) =>
+          `• ${p.name} (${p.stockQty} ${p.unit} left, alert ≤ ${p.lowStockThreshold})`,
+      ),
+    ].join('\n')
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(lines)}`
+    const canWa = await Linking.canOpenURL(waUrl).catch(() => false)
+    if (canWa) {
+      await Linking.openURL(waUrl)
+    } else {
+      await Linking.openURL(`sms:?body=${encodeURIComponent(lines)}`)
+    }
   }
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.body}>
-        <ScreenHeader
-          title="Stock"
-          trailing={<IosButton label="Add" onPress={() => setAddOpen(true)} compact />}
-        />
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <Text style={styles.headerTitle}>{t('stock.title')}</Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>{products.length}</Text>
+          </View>
+        </View>
+        <Pressable onPress={openAddModal} style={styles.addBtn}>
+          <Text style={styles.addBtnText}>{t('stock.addItem')}</Text>
+        </Pressable>
+      </View>
 
-        <TextInput
-          placeholder="Search product or SKU"
-          placeholderTextColor={Palette.textSecondary}
-          value={search}
-          onChangeText={setSearch}
-          style={styles.searchInput}
-        />
+      <View style={styles.subTabsRow}>
+        <Pressable
+          onPress={() => setTab('all')}
+          style={[styles.subTab, tab === 'all' && styles.subTabActive]}
+        >
+          <Text style={[styles.subTabText, tab === 'all' && styles.subTabTextActive]}>
+            {t('stock.allTab', { count: products.length })}
+          </Text>
+        </Pressable>
 
-        <SegmentedControl
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All items' },
-            { value: 'low', label: 'Low stock' },
-          ]}
-        />
-
-        <GroupedSection>
-          {products.length === 0 ? (
-            <EmptyState
-              title="No products found"
-              description={
-                filter === 'low'
-                  ? 'Every product is above its low-stock threshold.'
-                  : 'Add products to track inventory and build bills faster.'
-              }
-              actionLabel={filter === 'all' ? 'Add product' : undefined}
-              onAction={filter === 'all' ? () => setAddOpen(true) : undefined}
+        <Pressable
+          onPress={() => setTab('low')}
+          style={[styles.subTab, tab === 'low' && styles.subTabActive]}
+        >
+          <Text style={[styles.subTabText, tab === 'low' && styles.subTabTextActive]}>
+            {t('stock.lowTab', { count: lowAndEmptyList.length })}
+          </Text>
+          {lowAndEmptyList.length > 0 && (
+            <View
+              style={[
+                styles.alertDot,
+                insights.outOfStock.length > 0 ? styles.dotDanger : styles.dotWarn,
+              ]}
             />
-          ) : (
-            products.map((p, index) => {
-              const handleThresholdStep = (delta: number) => {
-                const next = Math.max(0, p.lowStockThreshold + delta)
-                void upsertProduct({
-                  id: p.id,
-                  name: p.name,
-                  sku: p.sku,
-                  unit: p.unit,
-                  price: p.price,
-                  stockQty: p.stockQty,
-                  lowStockThreshold: next,
-                })
-              }
-
-              return (
-                <GroupedRow key={p.id} showSeparator={index > 0}>
-                  <View style={styles.infoCol}>
-                    <Text style={styles.name}>{p.name}</Text>
-                    <Text style={styles.meta}>
-                      {p.sku} · {formatINR(p.price)}/{p.unit}
-                    </Text>
-                    <View style={styles.statusRow}>
-                      <StatusPill
-                        label={`${p.stockQty} ${p.unit} left`}
-                        tone={p.stockQty <= 0 ? 'danger' : p.isLowStock ? 'lowStock' : 'online'}
-                      />
-                      {p.todayUsed > 0 && (
-                        <View style={styles.usedPill}>
-                          <Text style={styles.usedText}>-{p.todayUsed} used today</Text>
-                        </View>
-                      )}
-                      {p.isLowStock && (
-                        <StatusPill
-                          label={p.stockQty <= 0 ? 'OUT OF STOCK' : 'LOW STOCK'}
-                          tone="danger"
-                        />
-                      )}
-                    </View>
-                    <View style={styles.thresholdRow}>
-                      <Text style={styles.thresholdLabel}>Alert at ≤ {p.lowStockThreshold}</Text>
-                      <Pressable
-                        onPress={() => handleThresholdStep(-1)}
-                        style={styles.threshBtn}
-                      >
-                        <Text style={styles.threshBtnText}>-</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => handleThresholdStep(1)}
-                        style={styles.threshBtn}
-                      >
-                        <Text style={styles.threshBtnText}>+</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-
-                  <View style={styles.steppers}>
-                    <Pressable
-                      disabled={p.stockQty <= 0}
-                      onPress={() => void adjustStock(p.id, -1, 'Counter adjust').catch(() => undefined)}
-                      style={({ pressed }) => [
-                        styles.stepBtn,
-                        p.stockQty <= 0 && styles.stepDisabled,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={styles.stepText}>-1</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void adjustStock(p.id, 5, 'Restock').catch(() => undefined)}
-                      style={({ pressed }) => [styles.stepBtn, styles.stepAdd, pressed && styles.pressed]}
-                    >
-                      <Text style={[styles.stepText, styles.stepAddText]}>+5</Text>
-                    </Pressable>
-                  </View>
-                </GroupedRow>
-              )
-            })
           )}
-        </GroupedSection>
+        </Pressable>
+
+        <Pressable
+          onPress={() => setTab('insights')}
+          style={[styles.subTab, tab === 'insights' && styles.subTabActive]}
+        >
+          <Text style={[styles.subTabText, tab === 'insights' && styles.subTabTextActive]}>
+            {t('stock.fastSlowTab')}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body}>
+        {tab === 'all' && (
+          <>
+            <TextInput
+              placeholder={t('stock.searchPlaceholder')}
+              placeholderTextColor="#78756E"
+              value={search}
+              onChangeText={setSearch}
+              style={styles.searchInput}
+            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.catRow}
+            >
+              <Pressable
+                onPress={() => setSelectedCategory('ALL')}
+                style={[styles.catChip, selectedCategory === 'ALL' && styles.catChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.catChipText,
+                    selectedCategory === 'ALL' && styles.catChipTextActive,
+                  ]}
+                >
+                  {t('stock.allCategories')}
+                </Text>
+              </Pressable>
+              {allCategories.map((cat) => {
+                const active = selectedCategory === cat
+                return (
+                  <Pressable
+                    key={cat}
+                    onPress={() => setSelectedCategory(cat)}
+                    style={[styles.catChip, active && styles.catChipActive]}
+                  >
+                    <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                      {displayCategory(cat)}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+
+            {filteredProducts.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>{t('stock.noProducts')}</Text>
+                <Text style={styles.emptyDesc}>{t('stock.emptyAll')}</Text>
+                <Pressable onPress={openAddModal} style={styles.addBtn}>
+                  <Text style={styles.addBtnText}>{t('stock.addItem')}</Text>
+                </Pressable>
+              </View>
+            ) : (
+              filteredProducts.map((p) => {
+                const cat = inferProductCategory(p.name, p.sku, categoryMap, p.id)
+                const statusTone =
+                  p.stockQty <= 0 ? 'empty' : p.isLowStock ? 'low' : 'good'
+                return (
+                  <View key={p.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.cardLeft}>
+                        <Text style={styles.itemName}>{displayProduct(p.name)}</Text>
+                        <View style={styles.metaRow}>
+                          <View style={styles.catBadge}>
+                            <Text style={styles.catBadgeText}>{displayCategory(cat)}</Text>
+                          </View>
+                          <Text style={styles.priceText}>
+                            {formatINR(p.price)} / {displayUnit(p.unit)}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.cardRight}>
+                        <Text style={styles.stockBig}>
+                          {p.stockQty} {displayUnit(p.unit)}
+                        </Text>
+                        <Text style={styles.usedText}>
+                          {t('stock.usedTodayLabel', { qty: p.todayUsed })}
+                        </Text>
+                        <View
+                          style={[
+                            styles.statusBadge,
+                            statusTone === 'empty'
+                              ? styles.badgeEmpty
+                              : statusTone === 'low'
+                                ? styles.badgeLow
+                                : styles.badgeGood,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusText,
+                              statusTone === 'empty'
+                                ? styles.textEmpty
+                                : statusTone === 'low'
+                                  ? styles.textLow
+                                  : styles.textGood,
+                            ]}
+                          >
+                            {statusTone === 'empty'
+                              ? t('stock.empty')
+                              : statusTone === 'low'
+                                ? t('stock.low')
+                                : t('stock.good')}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        disabled={p.stockQty <= 0}
+                        onPress={() =>
+                          void adjustStock(p.id, -1, 'Counter adjust').catch(() => undefined)
+                        }
+                        style={[styles.qtyBtn, p.stockQty <= 0 && styles.qtyBtnDisabled]}
+                      >
+                        <Text style={styles.qtyBtnText}>-1</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          void adjustStock(p.id, 1, 'Counter adjust').catch(() => undefined)
+                        }
+                        style={styles.qtyBtn}
+                      >
+                        <Text style={styles.qtyBtnText}>+1</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          void adjustStock(p.id, 10, 'Quick restock').catch(() => undefined)
+                        }
+                        style={styles.restockBtn}
+                      >
+                        <Text style={styles.restockBtnText}>{t('stock.restockPlus10')}</Text>
+                      </Pressable>
+                      <Pressable onPress={() => openEditModal(p)} style={styles.editIconBtn}>
+                        <Ionicons name="create-outline" size={18} color="#141413" />
+                      </Pressable>
+                    </View>
+                  </View>
+                )
+              })
+            )}
+          </>
+        )}
+
+        {tab === 'low' && (
+          <>
+            {lowAndEmptyList.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Ionicons name="checkmark-circle" size={36} color="#15803D" />
+                <Text style={styles.emptyTitle}>{t('stock.stockedUpTitle')}</Text>
+                <Text style={styles.emptyDesc}>{t('stock.stockedUpDesc')}</Text>
+              </View>
+            ) : (
+              <>
+                <Pressable onPress={() => void handleShareOrderList()} style={styles.shareBtn}>
+                  <Ionicons name="share-outline" size={16} color="#FFFFFF" />
+                  <Text style={styles.shareBtnText}>{t('stock.shareOrder')}</Text>
+                </Pressable>
+
+                {lowAndEmptyList.map((p) => {
+                  const isEmpty = p.stockQty <= 0
+                  return (
+                    <View key={p.id} style={styles.card}>
+                      <View style={styles.cardTop}>
+                        <View style={styles.cardLeft}>
+                          <Text style={styles.itemName}>{displayProduct(p.name)}</Text>
+                          <Text style={styles.priceText}>
+                            {t('stock.alertAt', { qty: p.lowStockThreshold })} · {formatINR(p.price)}/
+                            {displayUnit(p.unit)}
+                          </Text>
+                        </View>
+                        <View style={styles.cardRight}>
+                          <Text
+                            style={[
+                              styles.stockBig,
+                              isEmpty ? styles.textEmpty : styles.textLow,
+                            ]}
+                          >
+                            {p.stockQty} {displayUnit(p.unit)}
+                          </Text>
+                          <View
+                            style={[
+                              styles.statusBadge,
+                              isEmpty ? styles.badgeEmpty : styles.badgeLow,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.statusText,
+                                isEmpty ? styles.textEmpty : styles.textLow,
+                              ]}
+                            >
+                              {isEmpty ? t('stock.empty') : t('stock.low')}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      <View style={styles.actionRow}>
+                        <Pressable
+                          disabled={p.stockQty <= 0}
+                          onPress={() =>
+                            void adjustStock(p.id, -1, 'Counter adjust').catch(() => undefined)
+                          }
+                          style={[styles.qtyBtn, p.stockQty <= 0 && styles.qtyBtnDisabled]}
+                        >
+                          <Text style={styles.qtyBtnText}>-1</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            void adjustStock(p.id, 1, 'Counter adjust').catch(() => undefined)
+                          }
+                          style={styles.qtyBtn}
+                        >
+                          <Text style={styles.qtyBtnText}>+1</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            void adjustStock(p.id, 10, 'Restock').catch(() => undefined)
+                          }
+                          style={styles.restockPrimaryBtn}
+                        >
+                          <Text style={styles.restockPrimaryText}>{t('stock.restockPlus10')}</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )
+                })}
+              </>
+            )}
+          </>
+        )}
+
+        {tab === 'insights' && (
+          <>
+            <Text style={styles.sectionHeader}>{t('stock.highestSelling')}</Text>
+            {insights.highestSelling.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyDesc}>{t('customerDetail.noTx')}</Text>
+              </View>
+            ) : (
+              insights.highestSelling.map((item, idx) => (
+                <View key={item.product.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.rankBadge}>
+                      <Text style={styles.rankText}>#{idx + 1}</Text>
+                    </View>
+                    <View style={styles.cardLeft}>
+                      <Text style={styles.itemName}>{displayProduct(item.product.name)}</Text>
+                      <Text style={styles.priceText}>
+                        {t('stock.left', {
+                          qty: item.product.stockQty,
+                          unit: displayUnit(item.product.unit),
+                        })}
+                      </Text>
+                    </View>
+                    <View style={styles.cardRight}>
+                      <Text style={styles.soldBig}>
+                        {t('stock.soldCount', { qty: item.unitsSold })}
+                      </Text>
+                      <Text style={styles.usedText}>
+                        {t('stock.salesValue', { amount: formatINR(item.revenue) })}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              ))
+            )}
+
+            <Text style={[styles.sectionHeader, { marginTop: 8 }]}>{t('stock.lowestDead')}</Text>
+            {insights.lowestAndDeadStock.map((item) => {
+              const isDead = item.unitsSold === 0
+              return (
+                <View key={item.product.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.cardLeft}>
+                      <Text style={styles.itemName}>{displayProduct(item.product.name)}</Text>
+                      <Text style={styles.priceText}>
+                        {t('stock.tiedUp', { amount: formatINR(item.stockValue) })} ·{' '}
+                        {item.product.stockQty} {displayUnit(item.product.unit)}
+                      </Text>
+                    </View>
+                    <View style={styles.cardRight}>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          isDead ? styles.badgeEmpty : styles.badgeLow,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusText,
+                            isDead ? styles.textEmpty : styles.textLow,
+                          ]}
+                        >
+                          {isDead ? t('stock.deadStock') : t('stock.slowMoving')}
+                        </Text>
+                      </View>
+                      <Text style={styles.usedText}>
+                        {t('stock.soldCount', { qty: item.unitsSold })}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )
+            })}
+          </>
+        )}
       </ScrollView>
 
-      <Sheet visible={addOpen} title="Add product" onClose={() => setAddOpen(false)}>
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          <GroupedSection header="Product details">
-            <View style={styles.inputRow}>
-              <Text style={styles.inputLabel}>Name</Text>
-              <TextInput
-                placeholder="e.g. Sona Masoori Rice"
-                placeholderTextColor="#A1A1AA"
-                value={name}
-                onChangeText={setName}
-                style={styles.inputField}
-              />
+      <Sheet
+        visible={modalOpen}
+        title={editingProduct ? t('stock.editItem') : t('stock.addProduct')}
+        onClose={() => setModalOpen(false)}
+      >
+        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.itemName')}</Text>
+            <TextInput
+              placeholder="e.g. Sona Masoori Rice"
+              placeholderTextColor="#78756E"
+              value={name}
+              onChangeText={setName}
+              style={styles.input}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.category')}</Text>
+            <View style={styles.chipWrap}>
+              {CATEGORY_PRESETS.map((preset) => {
+                const active = category === preset
+                return (
+                  <Pressable
+                    key={preset}
+                    onPress={() => setCategory(preset)}
+                    style={[styles.presetChip, active && styles.presetChipActive]}
+                  >
+                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                      {displayCategory(preset)}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>SKU</Text>
-              <TextInput
-                placeholder="e.g. RICE-01"
-                placeholderTextColor="#A1A1AA"
-                value={sku}
-                onChangeText={setSku}
-                autoCapitalize="characters"
-                style={styles.inputField}
-              />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.price')}</Text>
+            <TextInput
+              placeholder="65"
+              placeholderTextColor="#78756E"
+              keyboardType="numeric"
+              value={price}
+              onChangeText={setPrice}
+              style={styles.input}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.currentStock')}</Text>
+            <TextInput
+              placeholder="20"
+              placeholderTextColor="#78756E"
+              keyboardType="numeric"
+              value={stockQty}
+              onChangeText={setStockQty}
+              style={styles.input}
+            />
+            <View style={styles.chipWrap}>
+              {STOCK_QUICK_CHIPS.map((amt) => (
+                <Pressable
+                  key={amt}
+                  onPress={() => setStockQty(String((Number(stockQty) || 0) + amt))}
+                  style={styles.presetChip}
+                >
+                  <Text style={styles.presetChipText}>+{amt}</Text>
+                </Pressable>
+              ))}
             </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Unit</Text>
-              <TextInput
-                placeholder="e.g. kg"
-                placeholderTextColor="#A1A1AA"
-                value={unit}
-                onChangeText={setUnit}
-                style={styles.inputField}
-              />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.unit')}</Text>
+            <View style={styles.chipWrap}>
+              {UNIT_CHIPS.map((u) => {
+                const active = unit === u
+                return (
+                  <Pressable
+                    key={u}
+                    onPress={() => setUnit(u)}
+                    style={[styles.presetChip, active && styles.presetChipActive]}
+                  >
+                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                      {displayUnit(u)}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Price</Text>
-              <TextInput
-                placeholder="e.g. 65"
-                placeholderTextColor="#A1A1AA"
-                keyboardType="numeric"
-                value={price}
-                onChangeText={setPrice}
-                style={styles.inputField}
-              />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('stock.alertThreshold')}</Text>
+            <View style={styles.chipWrap}>
+              {THRESHOLD_CHIPS.map((th) => {
+                const active = threshold === String(th)
+                return (
+                  <Pressable
+                    key={th}
+                    onPress={() => setThreshold(String(th))}
+                    style={[styles.presetChip, active && styles.presetChipActive]}
+                  >
+                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                      {th}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Stock qty</Text>
-              <TextInput
-                placeholder="e.g. 20"
-                placeholderTextColor="#A1A1AA"
-                keyboardType="numeric"
-                value={stockQty}
-                onChangeText={setStockQty}
-                style={styles.inputField}
-              />
-            </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Low threshold</Text>
-              <TextInput
-                placeholder="e.g. 5"
-                placeholderTextColor="#A1A1AA"
-                keyboardType="numeric"
-                value={threshold}
-                onChangeText={setThreshold}
-                style={styles.inputField}
-              />
-            </View>
-          </GroupedSection>
+            <TextInput
+              placeholder="5"
+              placeholderTextColor="#78756E"
+              keyboardType="numeric"
+              value={threshold}
+              onChangeText={setThreshold}
+              style={styles.input}
+            />
+          </View>
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-          <IosButton label="Save product" onPress={() => void handleSave()} />
+          <Pressable onPress={() => void handleSaveItem()} style={styles.saveBtn}>
+            <Text style={styles.saveBtnText}>{t('stock.saveProduct')}</Text>
+          </Pressable>
         </ScrollView>
       </Sheet>
     </View>
@@ -255,144 +659,256 @@ export default function StockScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Palette.background,
-  },
-  body: {
+  container: { flex: 1, backgroundColor: '#F5F5F7' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 32,
-    gap: 14,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderColor: '#DEDEE3',
   },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerTitle: { fontSize: 22, fontWeight: '800', color: '#141413' },
+  countBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#F5F5F7',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+  },
+  countBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#141413',
+    fontVariant: ['tabular-nums'],
+  },
+  addBtn: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  addBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  subTabsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderColor: '#DEDEE3',
+  },
+  subTab: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 6,
+  },
+  subTabActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  subTabText: { fontSize: 12, fontWeight: '700', color: '#141413', textAlign: 'center' },
+  subTabTextActive: { color: '#FFFFFF' },
+  alertDot: { width: 7, height: 7, borderRadius: 4 },
+  dotDanger: { backgroundColor: '#B91C1C' },
+  dotWarn: { backgroundColor: '#B45309' },
+  body: { padding: 14, gap: 12, paddingBottom: 32 },
   searchInput: {
     minHeight: 44,
     paddingHorizontal: 14,
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radius.md,
-    ...Type.body,
-    color: Palette.text,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    fontSize: 14,
+    color: '#141413',
   },
-  infoCol: {
-    flex: 1,
-    gap: 3,
+  catRow: { gap: 8, paddingVertical: 2 },
+  catChip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
   },
-  name: {
-    ...Type.body,
-    fontWeight: '500',
-    color: Palette.text,
+  catChipActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  catChipText: { fontSize: 12, fontWeight: '600', color: '#141413' },
+  catChipTextActive: { color: '#FFFFFF' },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    padding: 14,
+    gap: 12,
   },
-  meta: {
-    ...Type.footnote,
-    color: Palette.textSecondary,
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  cardLeft: { flex: 1, gap: 5 },
+  itemName: { fontSize: 15, fontWeight: '700', color: '#141413' },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  catBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: '#F5F5F7',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+  },
+  catBadgeText: { fontSize: 11, fontWeight: '600', color: '#57544E' },
+  priceText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#57544E',
     fontVariant: ['tabular-nums'],
   },
-  statusRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
+  cardRight: { alignItems: 'flex-end', gap: 3 },
+  stockBig: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#141413',
+    fontVariant: ['tabular-nums'],
   },
-  usedPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: '#F7ECEB',
+  soldBig: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#15803D',
+    fontVariant: ['tabular-nums'],
   },
   usedText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#4A5A8A',
-    fontVariant: ['tabular-nums'],
-  },
-  thresholdRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  thresholdLabel: {
-    fontSize: 11,
     fontWeight: '600',
-    color: Palette.textSecondary,
+    color: '#6E6B64',
     fontVariant: ['tabular-nums'],
   },
-  threshBtn: {
-    minWidth: 26,
-    minHeight: 26,
+  statusBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 4, borderWidth: 1 },
+  badgeGood: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  badgeLow: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
+  badgeEmpty: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+  statusText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  textGood: { color: '#15803D' },
+  textLow: { color: '#B45309' },
+  textEmpty: { color: '#B91C1C' },
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  qtyBtn: {
+    minWidth: 50,
+    minHeight: 42,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: Palette.hairline,
-    backgroundColor: Palette.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  threshBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.text,
-  },
-  steppers: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  stepBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: Radius.sm,
-    backgroundColor: Palette.surfaceSecondary,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  stepAdd: {
-    backgroundColor: Palette.tintSubtle,
-  },
-  stepText: {
-    ...Type.footnote,
-    fontWeight: '600',
-    color: Palette.text,
-    fontVariant: ['tabular-nums'],
-  },
-  stepAddText: {
-    color: Palette.tint,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  stepDisabled: {
-    opacity: 0.35,
-  },
-  sheetBody: {
-    padding: 16,
-    gap: 16,
-  },
-  inputRow: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  rowBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
-  },
-  inputLabel: {
-    width: 112,
-    ...Type.body,
-    color: Palette.text,
-  },
-  inputField: {
+  qtyBtnDisabled: { opacity: 0.4 },
+  qtyBtnText: { fontSize: 15, fontWeight: '800', color: '#141413', fontVariant: ['tabular-nums'] },
+  restockBtn: {
     flex: 1,
-    ...Type.body,
-    color: Palette.text,
-    textAlign: 'right',
+    minHeight: 42,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  restockBtnText: { fontSize: 13, fontWeight: '700', color: '#4A5A8A' },
+  restockPrimaryBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 6,
+    backgroundColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  restockPrimaryText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  editIconBtn: {
+    width: 42,
+    minHeight: 42,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  shareBtn: {
     minHeight: 44,
+    borderRadius: 8,
+    backgroundColor: '#141413',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
-  errorText: {
-    ...Type.footnote,
-    color: Palette.danger,
-    paddingHorizontal: 4,
+  shareBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  emptyCard: {
+    padding: 24,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    alignItems: 'center',
+    gap: 8,
   },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#141413' },
+  emptyDesc: { fontSize: 13, color: '#6E6B64', textAlign: 'center' },
+  sectionHeader: { fontSize: 13, fontWeight: '800', color: '#141413', letterSpacing: 0.4 },
+  rankBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: '#141413',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  rankText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  sheetBody: { padding: 16, gap: 16, paddingBottom: 40 },
+  fieldGroup: { gap: 6 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#4A4843' },
+  input: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    fontSize: 14,
+    color: '#141413',
+  },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  presetChip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+  },
+  presetChipActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  presetChipText: { fontSize: 12, fontWeight: '600', color: '#141413' },
+  presetChipTextActive: { color: '#FFFFFF' },
+  errorText: { fontSize: 13, fontWeight: '600', color: '#B91C1C' },
+  saveBtn: {
+    minHeight: 48,
+    borderRadius: 8,
+    backgroundColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  saveBtnText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 })
