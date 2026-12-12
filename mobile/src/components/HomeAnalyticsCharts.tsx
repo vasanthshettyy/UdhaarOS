@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import Svg, { Circle } from 'react-native-svg'
 import { useRouter } from 'expo-router'
 import { buildHomeChartsData } from '@/features/analytics/homeChartsData'
 import { useTranslation } from '@/i18n/LanguageContext'
@@ -139,26 +140,47 @@ export default function HomeAnalyticsCharts({
           })}
         </Text>
 
-        <View style={styles.stackedTrack}>
-          <View
-            style={{
-              flex: Math.max(0.01, trustBreakdown.reliable.totalDue / dueSum),
-              backgroundColor: '#15803D',
-            }}
-          />
-          <View
-            style={{
-              flex: Math.max(0.01, trustBreakdown.moderate.totalDue / dueSum),
-              backgroundColor: '#B45309',
-            }}
-          />
-          <View
-            style={{
-              flex: Math.max(0.01, trustBreakdown.highRisk.totalDue / dueSum),
-              backgroundColor: '#B91C1C',
-            }}
-          />
-        </View>
+        {(() => {
+          const r = 26
+          const circumference = 2 * Math.PI * r
+          const slices = [
+            { value: trustBreakdown.reliable.totalDue, color: '#15803D' },
+            { value: trustBreakdown.moderate.totalDue, color: '#B45309' },
+            { value: trustBreakdown.highRisk.totalDue, color: '#B91C1C' },
+          ].filter((s) => s.value > 0)
+          const total = slices.reduce((sum, s) => sum + s.value, 0)
+          let offset = 0
+          return (
+            <View style={styles.pieWrap}>
+              <Svg width={116} height={116} viewBox="0 0 116 116">
+                {total <= 0 ? (
+                  <Circle cx={58} cy={58} r={r} stroke="#DEDEE3" strokeWidth={52} fill="none" />
+                ) : (
+                  slices.map((slice, idx) => {
+                    const segLen = (slice.value / total) * circumference
+                    const dashOffset = -offset
+                    offset += segLen
+                    return (
+                      <Circle
+                        key={idx}
+                        cx={58}
+                        cy={58}
+                        r={r}
+                        stroke={slice.color}
+                        strokeWidth={52}
+                        strokeDasharray={`${segLen} ${circumference}`}
+                        strokeDashoffset={dashOffset}
+                        rotation={-90}
+                        origin="58, 58"
+                        fill="none"
+                      />
+                    )
+                  })
+                )}
+              </Svg>
+            </View>
+          )
+        })()}
 
         <View style={styles.tierTable}>
           {[
@@ -384,6 +406,11 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   legendText: { fontSize: 11, fontWeight: '600', color: '#62626A' },
   subMeta: { fontSize: 12, color: '#62626A', fontVariant: ['tabular-nums'] },
+  pieWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
   stackedTrack: {
     height: 14,
     borderRadius: 7,
