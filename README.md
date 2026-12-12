@@ -120,3 +120,9 @@ npm run preview
 * **Shared Backend:** Keep the Express + MongoDB REST API (`CONTRACT.md`) unchanged.
 * **React Native (Expo):** Port the PWA to Expo + TypeScript + NativeWind, reusing `contract.ts`, `upiBuilder.ts`, and `voiceParser.ts`.
 * **Native Persistence & Security:** Swap Dexie IndexedDB for `expo-sqlite` with the same `syncQueue` schema, and add native Android UPI intents plus `expo-local-authentication` biometric/PIN lock.
+
+---
+
+## Design Credit
+
+* Layout patterns (curved header sheet, split metric strip, pill segmented controls, and 3-column ledger rows) were inspired by the [Finance Management Mobile App UI/UX Kit (Community)](https://www.figma.com/design/w3zmT8Lo0WruQoDXrvRKq1/Finance-Management-Mobile-App-UI-UX-Kit-for-Budget-Tracker-Financial-Prototype-Design--Community-?node-id=7020-3430) on Figma. All colours, typography, branding, copy, and data models are original to Udhaar OS.

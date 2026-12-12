@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Network from 'expo-network'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import ConflictModal from '@/components/ConflictModal'
+import { StatusPill } from '@/components/ios'
+import { Palette, Type } from '@/constants/theme'
 import { getDashboardStats, useDbTick } from '@/db/queries'
 import { getAppMeta, initDb } from '@/db/sqlite'
 import { hydrateAuthSession } from '@/lib/authStore'
@@ -11,7 +14,8 @@ import { runSync } from '@/sync/engine'
 
 void SplashScreen.preventAutoHideAsync()
 
-export default function RootLayout() {
+function RootContent() {
+  const insets = useSafeAreaInsets()
   const tick = useDbTick()
   const [ready, setReady] = useState(false)
   const [isOnline, setIsOnline] = useState(true)
@@ -57,13 +61,15 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!ready) return
-    void Promise.all([getDashboardStats(), getAppMeta<boolean>('simulateOffline'), Network.getNetworkStateAsync()]).then(
-      ([stats, sim, net]) => {
-        setPendingCount(stats.pendingSyncCount)
-        setConflictCount(stats.conflictCount)
-        setIsOnline(net.isConnected !== false && sim !== true)
-      },
-    )
+    void Promise.all([
+      getDashboardStats(),
+      getAppMeta<boolean>('simulateOffline'),
+      Network.getNetworkStateAsync(),
+    ]).then(([stats, sim, net]) => {
+      setPendingCount(stats.pendingSyncCount)
+      setConflictCount(stats.conflictCount)
+      setIsOnline(net.isConnected !== false && sim !== true)
+    })
   }, [ready, tick])
 
   if (!ready) return null
@@ -75,25 +81,30 @@ export default function RootLayout() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.topStrip}>
-        <View style={styles.brandRow}>
-          <Text style={styles.brand}>UDHAAR OS</Text>
-          <View style={styles.statusPill}>
-            <View style={[styles.dot, { backgroundColor: isOnline ? '#16A34A' : '#F59E0B' }]} />
-            <Text style={styles.statusText}>{isOnline ? 'ONLINE' : 'OFFLINE'}</Text>
-          </View>
-        </View>
+      <View style={[styles.statusBar, { paddingTop: Math.max(insets.top, 8) }]}>
+        <Text style={styles.appName}>Udhaar OS</Text>
 
-        <View style={styles.actionsRow}>
-          <Pressable onPress={handleManualSync} style={styles.pendingBtn}>
-            <Text style={styles.pendingText}>
-              {isSyncing ? 'SYNCING...' : `${pendingCount} PENDING`}
-            </Text>
+        <View style={styles.pills}>
+          <Pressable onPress={handleManualSync} style={styles.pillHit}>
+            <StatusPill
+              label={
+                isSyncing
+                  ? 'Syncing'
+                  : isOnline
+                    ? pendingCount > 0
+                      ? `Online · ${pendingCount}`
+                      : 'Online'
+                    : pendingCount > 0
+                      ? `Offline · ${pendingCount}`
+                      : 'Offline'
+              }
+              tone={isOnline ? 'online' : 'offline'}
+            />
           </Pressable>
 
           {conflictCount > 0 && (
-            <Pressable onPress={() => setConflictsOpen(true)} style={styles.conflictBtn}>
-              <Text style={styles.conflictText}>{conflictCount} CONFLICT</Text>
+            <Pressable onPress={() => setConflictsOpen(true)} style={styles.pillHit}>
+              <StatusPill label={`${conflictCount} conflict`} tone="danger" />
             </Pressable>
           )}
         </View>
@@ -106,42 +117,39 @@ export default function RootLayout() {
   )
 }
 
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <RootContent />
+    </SafeAreaProvider>
+  )
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F7F6F2' },
-  topStrip: {
-    paddingTop: 44,
+  root: {
+    flex: 1,
+    backgroundColor: Palette.background,
+  },
+  statusBar: {
+    paddingHorizontal: 16,
     paddingBottom: 10,
-    paddingHorizontal: 14,
-    backgroundColor: '#141413',
-    borderBottomWidth: 1,
-    borderColor: '#2A2926',
+    backgroundColor: Palette.tint,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brand: { color: '#F7F6F2', fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  statusText: { color: '#E5E2DA', fontSize: 11, fontWeight: '600' },
-  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pendingBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2A2926',
-    borderRadius: 4,
-    backgroundColor: '#1F1E1C',
+  appName: {
+    ...Type.headline,
+    color: '#FFFFFF',
   },
-  pendingText: { color: '#F7F6F2', fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  conflictBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-    borderRadius: 4,
-    backgroundColor: '#D9480F',
+  pills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  conflictText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  pillHit: {
+    minHeight: 32,
+    justifyContent: 'center',
+  },
 })

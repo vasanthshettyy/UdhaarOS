@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import * as LocalAuthentication from 'expo-local-authentication'
+import {
+  GroupedRow,
+  GroupedSection,
+  IosButton,
+  ScreenHeader,
+  SegmentedControl,
+} from '@/components/ios'
+import { Palette, Radius, Type } from '@/constants/theme'
 import { useDbTick } from '@/db/queries'
 import { clearLocalDatabase, seedSampleKiranaStore } from '@/db/seed'
 import { getAppMeta, setAppMeta } from '@/db/sqlite'
@@ -56,7 +64,7 @@ export default function SettingsScreen() {
       await runSync()
       setStatusMsg(`Signed in as ${res.merchant.shopName}.`)
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Authentication failed.')
+      setStatusMsg(err instanceof Error ? err.message : 'Sign in failed.')
     }
   }
 
@@ -69,7 +77,7 @@ export default function SettingsScreen() {
   const handleToggleBioLock = async () => {
     if (!bioLock) {
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Enable Udhaar OS Counter Lock',
+        promptMessage: 'Enable Udhaar OS lock',
       })
       if (!result.success) return
     }
@@ -89,56 +97,53 @@ export default function SettingsScreen() {
   const handleInjectConflict = async () => {
     try {
       await triggerDemoConflict()
-      setStatusMsg('Live conflict injected.')
+      setStatusMsg('Conflict created for demo.')
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Conflict injection failed.')
+      setStatusMsg(err instanceof Error ? err.message : 'Could not create conflict.')
     }
   }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.body}>
+      <ScreenHeader title="Settings" />
+
       {statusMsg && (
         <View style={styles.banner}>
           <Text style={styles.bannerText}>{statusMsg}</Text>
         </View>
       )}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>MERCHANT CLOUD SYNC</Text>
+      <GroupedSection header="Shop account & sync">
         {profile ? (
-          <View style={styles.profileBox}>
+          <View style={styles.profileBlock}>
             <Text style={styles.profileName}>{profile.shopName}</Text>
             <Text style={styles.profileMeta}>
-              {profile.email} • {profile.upiId}
+              {profile.email} · {profile.upiId}
             </Text>
-            <Pressable onPress={() => void handleSignOut()} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>SIGN OUT</Text>
-            </Pressable>
+            <View style={styles.profileAction}>
+              <IosButton
+                label="Sign out"
+                variant="secondary"
+                compact
+                onPress={() => void handleSignOut()}
+              />
+            </View>
           </View>
         ) : (
-          <View style={styles.form}>
-            <View style={styles.segment}>
-              <Pressable
-                onPress={() => setMode('login')}
-                style={[styles.segBtn, mode === 'login' && styles.segActive]}
-              >
-                <Text style={[styles.segText, mode === 'login' && styles.segTextActive]}>
-                  LOGIN
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setMode('register')}
-                style={[styles.segBtn, mode === 'register' && styles.segActive]}
-              >
-                <Text style={[styles.segText, mode === 'register' && styles.segTextActive]}>
-                  REGISTER
-                </Text>
-              </Pressable>
-            </View>
+          <View style={styles.formBlock}>
+            <SegmentedControl
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'login', label: 'Sign in' },
+                { value: 'register', label: 'Create account' },
+              ]}
+            />
 
             {mode === 'register' && (
               <TextInput
-                placeholder="Shop Name"
+                placeholder="Shop name"
+                placeholderTextColor={Palette.textSecondary}
                 value={shopName}
                 onChangeText={setShopName}
                 style={styles.input}
@@ -146,6 +151,7 @@ export default function SettingsScreen() {
             )}
             <TextInput
               placeholder="Email"
+              placeholderTextColor={Palette.textSecondary}
               autoCapitalize="none"
               keyboardType="email-address"
               value={email}
@@ -155,6 +161,7 @@ export default function SettingsScreen() {
             {mode === 'register' && (
               <TextInput
                 placeholder="UPI ID (shop@upi)"
+                placeholderTextColor={Palette.textSecondary}
                 autoCapitalize="none"
                 value={upiId}
                 onChangeText={setUpiId}
@@ -162,119 +169,127 @@ export default function SettingsScreen() {
               />
             )}
             <TextInput
-              placeholder="Password (min 6 chars)"
+              placeholder="Password"
+              placeholderTextColor={Palette.textSecondary}
               secureTextEntry
               value={password}
               onChangeText={setPassword}
               style={styles.input}
             />
-            <Pressable onPress={() => void handleAuth()} style={styles.primaryBtn}>
-              <Text style={styles.primaryText}>
-                {mode === 'login' ? 'SIGN IN & SYNC' : 'REGISTER & SYNC'}
-              </Text>
-            </Pressable>
+            <IosButton
+              label={mode === 'login' ? 'Sign in and sync' : 'Create account and sync'}
+              onPress={() => void handleAuth()}
+            />
           </View>
         )}
-      </View>
+      </GroupedSection>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>PRIVACY & LOCK</Text>
-        <Pressable onPress={() => void handleToggleBioLock()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            BIOMETRIC / PIN LOCK: {bioLock ? 'ON' : 'OFF'}
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => void setAppMeta('maskPii', !maskPii)} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            MASK CUSTOMER PHONES: {maskPii ? 'ON' : 'OFF'}
-          </Text>
-        </Pressable>
-      </View>
+      <GroupedSection header="Privacy & lock">
+        <GroupedRow>
+          <Text style={styles.rowLabel}>Biometric / PIN lock</Text>
+          <Switch
+            value={bioLock}
+            onValueChange={() => void handleToggleBioLock()}
+            trackColor={{ true: Palette.tint, false: Palette.surfaceSecondary }}
+          />
+        </GroupedRow>
+        <GroupedRow showSeparator>
+          <Text style={styles.rowLabel}>Mask phone numbers</Text>
+          <Switch
+            value={maskPii}
+            onValueChange={() => void setAppMeta('maskPii', !maskPii)}
+            trackColor={{ true: Palette.tint, false: Palette.surfaceSecondary }}
+          />
+        </GroupedRow>
+      </GroupedSection>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>JUDGE DEMO HARNESS</Text>
-        <Pressable onPress={() => void seedSampleKiranaStore()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>LOAD SAMPLE STORE</Text>
-        </Pressable>
-        <Pressable onPress={() => void clearLocalDatabase()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>CLEAR LOCAL DATA</Text>
-        </Pressable>
-        <Pressable onPress={() => void toggleSimulateOffline()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            SIMULATE OFFLINE: {simOffline ? 'ON' : 'OFF'}
+      <GroupedSection header="Demo tools">
+        <GroupedRow onPress={() => void seedSampleKiranaStore()}>
+          <Text style={styles.rowLabel}>Load sample store</Text>
+        </GroupedRow>
+        <GroupedRow showSeparator onPress={() => void toggleSimulateOffline()}>
+          <Text style={styles.rowLabel}>Simulate offline</Text>
+          <Text style={[styles.rowValue, simOffline && styles.lowStockText]}>
+            {simOffline ? 'On' : 'Off'}
           </Text>
-        </Pressable>
-        <Pressable onPress={() => void handleReplay()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>REPLAY LAST SYNC PACKET</Text>
-        </Pressable>
-        <Pressable onPress={() => void handleInjectConflict()} style={styles.primaryBtn}>
-          <Text style={styles.primaryText}>INJECT LIVE CONFLICT</Text>
-        </Pressable>
-      </View>
+        </GroupedRow>
+        <GroupedRow showSeparator onPress={() => void handleReplay()}>
+          <Text style={styles.rowLabel}>Replay last packet</Text>
+        </GroupedRow>
+        <GroupedRow showSeparator onPress={() => void handleInjectConflict()}>
+          <Text style={styles.rowLabel}>Create conflict</Text>
+        </GroupedRow>
+        <GroupedRow showSeparator onPress={() => void clearLocalDatabase()}>
+          <Text style={[styles.rowLabel, styles.dangerText]}>Clear local data</Text>
+        </GroupedRow>
+      </GroupedSection>
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7F6F2' },
-  body: { padding: 16, gap: 14 },
-  banner: {
-    padding: 12,
-    backgroundColor: '#141413',
-    borderRadius: 6,
+  container: {
+    flex: 1,
+    backgroundColor: Palette.background,
   },
-  bannerText: { color: '#F7F6F2', fontSize: 12, fontWeight: '600' },
-  card: {
+  body: {
+    paddingHorizontal: 16,
+    paddingBottom: 32,
+    gap: 20,
+  },
+  banner: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Palette.hairline,
+  },
+  bannerText: {
+    ...Type.footnote,
+    color: Palette.text,
+  },
+  profileBlock: {
     padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    gap: 4,
+  },
+  profileName: {
+    ...Type.headline,
+    color: Palette.text,
+  },
+  profileMeta: {
+    ...Type.footnote,
+    color: Palette.textSecondary,
+  },
+  profileAction: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+  },
+  formBlock: {
+    padding: 16,
     gap: 10,
   },
-  sectionTitle: { fontSize: 11, fontWeight: '700', color: '#6B675E', letterSpacing: 1 },
-  profileBox: { gap: 6 },
-  profileName: { fontSize: 16, fontWeight: '700', color: '#141413' },
-  profileMeta: { fontSize: 12, color: '#6B675E' },
-  form: { gap: 10 },
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    backgroundColor: '#F7F6F2',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-  },
-  segBtn: { flex: 1, minHeight: 40, justifyContent: 'center', alignItems: 'center', borderRadius: 4 },
-  segActive: { backgroundColor: '#141413' },
-  segText: { fontSize: 12, fontWeight: '700', color: '#6B675E' },
-  segTextActive: { color: '#F7F6F2' },
   input: {
-    minHeight: 48,
-    paddingHorizontal: 12,
-    backgroundColor: '#F7F6F2',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    fontSize: 14,
-  },
-  primaryBtn: {
-    minHeight: 48,
-    backgroundColor: '#D9480F',
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  primaryText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-  secondaryBtn: {
     minHeight: 44,
     paddingHorizontal: 12,
-    backgroundColor: '#F7F6F2',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: Palette.background,
+    borderRadius: Radius.sm,
+    ...Type.body,
+    color: Palette.text,
   },
-  secondaryText: { fontSize: 12, fontWeight: '700', color: '#141413' },
+  rowLabel: {
+    ...Type.body,
+    color: Palette.text,
+  },
+  rowValue: {
+    ...Type.body,
+    color: Palette.textSecondary,
+  },
+  lowStockText: {
+    color: Palette.lowStock,
+    fontWeight: '600',
+  },
+  dangerText: {
+    color: Palette.danger,
+  },
 })

@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  EmptyState,
+  GroupedRow,
+  GroupedSection,
+  ScreenHeader,
+  StatusPill,
+} from '@/components/ios'
+import { Palette, Radius, Type } from '@/constants/theme'
 import { getAuditLogs, useDbTick } from '@/db/queries'
 import { formatTime } from '@/lib/format'
 import type { AuditAction, AuditLog } from '@/types/contract'
@@ -7,13 +15,13 @@ import type { AuditAction, AuditLog } from '@/types/contract'
 const FILTERS: Array<{ label: string; value: AuditAction | 'ALL' }> = [
   { label: 'All', value: 'ALL' },
   { label: 'Sales', value: 'CREDIT_SALE' },
-  { label: 'Cash', value: 'CASH_PAYMENT' },
+  { label: 'Payments', value: 'CASH_PAYMENT' },
   { label: 'Stock', value: 'STOCK_ADJUST' },
   { label: 'Sync', value: 'SYNC_PUSH' },
   { label: 'Conflicts', value: 'CONFLICT_DETECTED' },
 ]
 
-export default function AuditScreen() {
+export default function HistoryScreen() {
   const tick = useDbTick()
   const [filter, setFilter] = useState<AuditAction | 'ALL'>('ALL')
   const [logs, setLogs] = useState<AuditLog[]>([])
@@ -25,117 +33,153 @@ export default function AuditScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar}>
-        {FILTERS.map((item) => {
-          const active = filter === item.value
-          return (
-            <Pressable
-              key={item.value}
-              onPress={() => setFilter(item.value)}
-              style={[styles.pill, active && styles.pillActive]}
-            >
-              <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                {item.label}
-              </Text>
-            </Pressable>
-          )
-        })}
-      </ScrollView>
+      <ScrollView contentContainerStyle={styles.body}>
+        <ScreenHeader title="History" />
 
-      <ScrollView contentContainerStyle={styles.list}>
-        {logs.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No audit events recorded.</Text>
-          </View>
-        ) : (
-          logs.map((log) => {
-            const expanded = expandedId === log.id
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          {FILTERS.map((item) => {
+            const active = filter === item.value
             return (
               <Pressable
-                key={log.id}
-                onPress={() => setExpandedId(expanded ? null : log.id)}
-                style={styles.card}
+                key={item.value}
+                onPress={() => setFilter(item.value)}
+                style={[styles.chip, active && styles.chipActive]}
               >
-                <View style={styles.rowBetween}>
-                  <Text style={styles.actionTag}>{log.action}</Text>
-                  <Text style={styles.syncTag}>{log.synced ? 'SYNCED' : 'LOCAL'}</Text>
-                </View>
-                <Text style={styles.summary}>{log.summary}</Text>
-                <Text style={styles.timestamp}>{formatTime(log.timestamp)}</Text>
-
-                {expanded && (log.before || log.after) && (
-                  <View style={styles.diffBox}>
-                    {log.before && (
-                      <Text style={styles.diffText}>
-                        Before: {JSON.stringify(log.before)}
-                      </Text>
-                    )}
-                    {log.after && (
-                      <Text style={styles.diffText}>After: {JSON.stringify(log.after)}</Text>
-                    )}
-                  </View>
-                )}
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {item.label}
+                </Text>
               </Pressable>
             )
-          })
-        )}
+          })}
+        </ScrollView>
+
+        <GroupedSection>
+          {logs.length === 0 ? (
+            <EmptyState
+              title="No history yet"
+              description="Sales, payments, stock adjustments, and sync events appear here."
+            />
+          ) : (
+            logs.map((log, index) => {
+              const expanded = expandedId === log.id
+              const isConflict = log.action === 'CONFLICT_DETECTED'
+              const isPayment = log.action === 'CASH_PAYMENT'
+
+              return (
+                <GroupedRow
+                  key={log.id}
+                  showSeparator={index > 0}
+                  onPress={() => setExpandedId(expanded ? null : log.id)}
+                >
+                  <View style={styles.logCol}>
+                    <View style={styles.topRow}>
+                      <StatusPill
+                        label={log.action.replace(/_/g, ' ').toLowerCase()}
+                        tone={isConflict ? 'danger' : isPayment ? 'received' : 'pending'}
+                      />
+                      <Text style={styles.syncLabel}>
+                        {log.synced ? 'Synced' : 'Local'}
+                      </Text>
+                    </View>
+                    <Text style={styles.summary}>{log.summary}</Text>
+                    <Text style={styles.timestamp}>{formatTime(log.timestamp)}</Text>
+
+                    {expanded && (log.before || log.after) && (
+                      <View style={styles.diffBox}>
+                        {log.before && (
+                          <Text style={styles.diffText}>
+                            Before: {JSON.stringify(log.before)}
+                          </Text>
+                        )}
+                        {log.after && (
+                          <Text style={styles.diffText}>
+                            After: {JSON.stringify(log.after)}
+                          </Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                </GroupedRow>
+              )
+            })
+          )}
+        </GroupedSection>
       </ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7F6F2' },
-  filterBar: {
-    flexGrow: 0,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderColor: '#E5E2DA',
+  container: {
+    flex: 1,
+    backgroundColor: Palette.background,
   },
-  pill: {
-    minHeight: 38,
+  body: {
+    paddingHorizontal: 16,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  filterRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  chip: {
+    minHeight: 34,
     paddingHorizontal: 12,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceSecondary,
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
-    marginRight: 8,
+    alignItems: 'center',
   },
-  pillActive: { backgroundColor: '#141413', borderColor: '#141413' },
-  pillText: { fontSize: 12, fontWeight: '600', color: '#6B675E' },
-  pillTextActive: { color: '#F7F6F2' },
-  list: { padding: 16, gap: 10 },
-  emptyCard: {
-    padding: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+  chipActive: {
+    backgroundColor: Palette.tint,
   },
-  emptyText: { fontSize: 14, color: '#6B675E' },
-  card: {
-    padding: 14,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+  chipText: {
+    ...Type.footnote,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  chipTextActive: {
+    color: '#FFFFFF',
+  },
+  logCol: {
+    flex: 1,
     gap: 4,
   },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  actionTag: { fontSize: 11, fontWeight: '700', color: '#D9480F' },
-  syncTag: { fontSize: 11, fontWeight: '600', color: '#6B675E' },
-  summary: { fontSize: 14, fontWeight: '600', color: '#141413' },
-  timestamp: { fontSize: 11, color: '#6B675E', fontVariant: ['tabular-nums'] },
+  topRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  syncLabel: {
+    ...Type.caption,
+    color: Palette.textSecondary,
+  },
+  summary: {
+    ...Type.callout,
+    fontWeight: '500',
+    color: Palette.text,
+  },
+  timestamp: {
+    ...Type.caption,
+    color: Palette.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
   diffBox: {
-    marginTop: 8,
+    marginTop: 6,
     padding: 10,
-    backgroundColor: '#F7F6F2',
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 4,
+    backgroundColor: Palette.background,
+    borderRadius: Radius.sm,
     gap: 4,
   },
-  diffText: { fontSize: 11, color: '#141413' },
+  diffText: {
+    ...Type.caption,
+    color: Palette.text,
+    fontVariant: ['tabular-nums'],
+  },
 })

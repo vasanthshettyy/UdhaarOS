@@ -1,23 +1,86 @@
 @import "tailwindcss";
 
-@theme {
-  --color-paper: #F7F6F2;
-  --color-surface: #FFFFFF;
-  --color-ink: #141413;
-  --color-muted: #6B675E;
-  --color-border: #E5E2DA;
-  --color-accent: #D9480F;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-tint: var(--primary);
+  --color-tint-soft: var(--secondary);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-received: var(--success);
+  --color-low-stock: var(--warning);
+  --color-paper: var(--background);
+  --color-surface: var(--card);
+  --color-surface-secondary: var(--secondary);
+  --color-ink: var(--foreground);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --background: #F5F5F7;
+  --foreground: #1D1D1F;
+  --card: #FFFFFF;
+  --card-foreground: #1D1D1F;
+  --primary: #4A5A8A;
+  --primary-foreground: #FFFFFF;
+  --secondary: #ECEEF5;
+  --secondary-foreground: #1D1D1F;
+  --muted: #ECEEF5;
+  --muted-foreground: #62626A;
+  --accent: #ECEEF5;
+  --accent-foreground: #4A5A8A;
+  --destructive: #A2423C;
+  --destructive-foreground: #FFFFFF;
+  --danger-soft: #F7ECEB;
+  --success: #3B7355;
+  --success-soft: #EAF2ED;
+  --warning: #855D14;
+  --warning-soft: #F6F0E3;
+  --border: #DEDEE3;
+  --input: #DEDEE3;
+  --ring: #4A5A8A;
+  --radius: 0.75rem;
 }
 
 @layer base {
+  * {
+    border-color: var(--border);
+  }
+
   html,
   body {
-    background-color: var(--color-paper);
-    color: var(--color-ink);
+    background-color: var(--background);
+    color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
