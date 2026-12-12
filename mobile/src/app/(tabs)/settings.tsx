@@ -15,6 +15,7 @@ import {
   setDefaultUpiProfile,
   type MerchantUpiProfile,
 } from '@/features/upi/upiProfiles'
+import { saveMerchantUpiConfig } from '@/features/payments/upiConfig'
 import { useTranslation } from '@/i18n/LanguageContext'
 import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
@@ -157,12 +158,16 @@ export default function SettingsScreen() {
       setStatusMsg('Enter a valid UPI ID (e.g. shop@upi).')
       return
     }
+    const makeDefault = upiProfiles.length === 0
     const next = await saveUpiProfile({
       label: newUpiLabel.trim() || 'Shop UPI',
       upiId: cleaned,
       qrImageUri: newQrUri,
-      setAsDefault: upiProfiles.length === 0,
+      setAsDefault: makeDefault,
     })
+    if (makeDefault) {
+      await saveMerchantUpiConfig(cleaned, profile?.shopName)
+    }
     setUpiProfiles(next)
     setNewUpiLabel('')
     setNewUpiId('')
@@ -353,7 +358,12 @@ export default function SettingsScreen() {
             </Pressable>
             {!item.isDefault && (
               <Pressable
-                onPress={() => void setDefaultUpiProfile(item.id).then(setUpiProfiles)}
+                onPress={() =>
+                  void setDefaultUpiProfile(item.id).then(async (next) => {
+                    setUpiProfiles(next)
+                    await saveMerchantUpiConfig(item.upiId, profile?.shopName)
+                  })
+                }
                 style={styles.upiActionBtn}
               >
                 <Text style={styles.upiActionText}>Set Default</Text>

@@ -11,15 +11,16 @@ import {
   View,
 } from 'react-native'
 import Svg, { Rect } from 'react-native-svg'
+import { useRouter } from 'expo-router'
 import { markReminderSent, type CustomerReminderRule } from '../features/reminders/reminderRules'
-import { getDefaultUpiProfile } from '../features/upi/upiProfiles'
+import { buildUpiPaymentUri, getMerchantUpiConfig } from '../features/payments/upiConfig'
 import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
 import { useTranslation } from '../i18n/LanguageContext'
 import type { AppLanguage } from '../i18n/translations'
 import { getMerchantProfile } from '../lib/authStore'
 import { formatINR, formatTime, maskPhone } from '../lib/format'
-import { buildReminderDraft, buildUpiDeepLink } from '../lib/upiBuilder'
+import { buildReminderDraft } from '../lib/upiBuilder'
 import type { Customer, LedgerEntry } from '../types/contract'
 
 type DraftTone = 'ITEMIZED' | 'POLITE' | 'URGENT'
@@ -180,17 +181,19 @@ export default function ReminderDraftModal({
   rule,
   maskPii = false,
 }: ReminderDraftModalProps) {
+  const router = useRouter()
   const { lang, t, displayName } = useTranslation()
   const profile = getMerchantProfile()
-  const shopName = profile?.shopName || 'Shree Ganesh Kirana'
+  const [shopName, setShopName] = useState(profile?.shopName || 'Shree Ganesh Kirana')
   const [upiId, setUpiId] = useState(profile?.upiId || 'ganeshkirana@upi')
   const [qrImageUri, setQrImageUri] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     if (!visible) return
-    void getDefaultUpiProfile().then((def) => {
-      if (def?.upiId) setUpiId(def.upiId)
-      setQrImageUri(def?.qrImageUri)
+    void getMerchantUpiConfig().then((cfg) => {
+      setUpiId(cfg.upiId)
+      setShopName(cfg.payeeName)
+      setQrImageUri(cfg.qrImageUri)
     })
   }, [visible])
 
@@ -199,11 +202,11 @@ export default function ReminderDraftModal({
 
   const upiLink = useMemo(() => {
     if (!customer) return 'upi://pay'
-    return buildUpiDeepLink({
+    return buildUpiPaymentUri({
       upiId,
-      shopName,
+      payeeName: shopName,
       amount: Math.max(0, customer.balance),
-      customerName: customer.name,
+      note: `UdhaarOS-${customer.name.trim()}`,
     })
   }, [upiId, shopName, customer])
 
@@ -270,6 +273,21 @@ export default function ReminderDraftModal({
               <Text style={styles.metaLabel}>{t('reminder.pendingBalance')}</Text>
               <Text style={styles.balance}>{formatINR(customer.balance)}</Text>
               <Text style={styles.phone}>{maskPhone(customer.phone, maskPii)}</Text>
+              <View style={styles.upiBadgeRow}>
+                <Text style={styles.upiBadgeText} numberOfLines={1}>
+                  UPI: {upiId}
+                </Text>
+                {(!upiId || upiId === 'ganeshkirana@upi') && (
+                  <Pressable
+                    onPress={() => {
+                      onClose()
+                      router.push('/(tabs)/settings' as never)
+                    }}
+                  >
+                    <Text style={styles.upiChangeLink}>Change in Settings</Text>
+                  </Pressable>
+                )}
+              </View>
               {rule && (
                 <Text style={styles.ruleTag}>
                   {rule.frequency === 'ONCE'
@@ -323,6 +341,28 @@ export default function ReminderDraftModal({
 }
 
 const styles = StyleSheet.create({
+  upiBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  upiBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  upiChangeLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#D9480F',
+    textDecorationLine: 'underline',
+  },
   container: { flex: 1, backgroundColor: '#F5F5F7', paddingTop: 44 },
   header: {
     flexDirection: 'row',
