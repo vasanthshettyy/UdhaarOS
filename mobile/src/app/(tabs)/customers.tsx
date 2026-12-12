@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import QuickBillModal from '@/components/QuickBillModal'
 import ReminderDraftModal from '@/components/ReminderDraftModal'
@@ -30,6 +30,7 @@ export default function CustomersScreen() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [rulesMap, setRulesMap] = useState<Record<string, CustomerReminderRule>>({})
+  const [loading, setLoading] = useState(true)
 
   const [draftOpen, setDraftOpen] = useState(false)
   const [draftCustomer, setDraftCustomer] = useState<Customer | null>(null)
@@ -56,6 +57,7 @@ export default function CustomersScreen() {
       setRulesMap(rules)
       setLedger(entries)
       setActiveUpiId(upiCfg.upiId)
+      setLoading(false)
     })
   }, [tick])
 
@@ -251,7 +253,11 @@ export default function CustomersScreen() {
               })}
             </ScrollView>
 
-            {filteredAll.length === 0 ? (
+            {loading ? (
+              <View style={styles.loadingCard}>
+                <ActivityIndicator size="small" color="#4A5A8A" />
+              </View>
+            ) : filteredAll.length === 0 ? (
               <View style={styles.card}>
                 <EmptyState
                   title={t('customers.emptyTitle')}
@@ -590,6 +596,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     gap: 10,
+  },
+  loadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 12,
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardTop: {
     flexDirection: 'row',

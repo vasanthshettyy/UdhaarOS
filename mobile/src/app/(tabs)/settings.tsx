@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import * as ImagePicker from 'expo-image-picker'
+import { requireOptionalNativeModule } from 'expo-modules-core'
 import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
@@ -117,17 +117,27 @@ export default function SettingsScreen() {
   }
 
   const pickQrImage = async (): Promise<string | undefined> => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!perm.granted) {
-      setStatusMsg('Allow gallery permission to upload a QR image.')
+    if (!requireOptionalNativeModule('ExponentImagePicker')) {
+      setStatusMsg('QR image upload requires an updated APK build.')
       return undefined
     }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.9,
-    })
-    if (res.canceled || !res.assets?.[0]?.uri) return undefined
-    return res.assets[0].uri
+    try {
+      const ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker')
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      if (!perm.granted) {
+        setStatusMsg('Allow gallery permission to upload a QR image.')
+        return undefined
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.9,
+      })
+      if (res.canceled || !res.assets?.[0]?.uri) return undefined
+      return res.assets[0].uri
+    } catch {
+      setStatusMsg('QR image upload requires an updated APK build.')
+      return undefined
+    }
   }
 
   const handleAddUpi = async () => {

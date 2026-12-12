@@ -237,9 +237,9 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
 
                   {item.reply.followUpChips.length > 0 && (
                     <View style={styles.followRow}>
-                      {item.reply.followUpChips.map((chip) => (
+                      {item.reply.followUpChips.map((chip, idx) => (
                         <Pressable
-                          key={chip}
+                          key={`${chip}-${idx}`}
                           onPress={() => void handleAsk(chip)}
                           style={styles.followChip}
                         >
@@ -273,9 +273,9 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.chipsRow}
           >
-            {(suggestions.length > 0 ? suggestions : quickChips).map((chip) => (
+            {(suggestions.length > 0 ? suggestions : quickChips).map((chip, idx) => (
               <Pressable
-                key={chip}
+                key={`${chip}-${idx}`}
                 onPress={() => void handleAsk(chip)}
                 style={[styles.quickChip, suggestions.length > 0 && styles.suggestChip]}
               >

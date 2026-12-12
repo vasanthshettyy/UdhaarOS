@@ -9,6 +9,7 @@ import {
   GroupedRow,
   GroupedSection,
   IosButton,
+  Sheet,
   StatusPill,
 } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
@@ -42,6 +43,11 @@ export default function CustomerDetailScreen() {
   const [minTrigger, setMinTrigger] = useState('')
   const [editingRule, setEditingRule] = useState(false)
   const [ruleStatusMsg, setRuleStatusMsg] = useState<string | null>(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editPhone, setEditPhone] = useState('')
+  const [editLimit, setEditLimit] = useState('')
+  const [editError, setEditError] = useState('')
 
   useEffect(() => {
     if (!id) return
@@ -88,7 +94,19 @@ export default function CustomerDetailScreen() {
         <Text style={styles.navTitle} numberOfLines={1}>
           {displayName(customer.name)}
         </Text>
-        <View style={styles.navSpacer} />
+        <Pressable
+          onPress={() => {
+            setEditName(customer.name)
+            setEditPhone(customer.phone)
+            setEditLimit(String(Math.round(customer.creditLimit)))
+            setEditError('')
+            setEditOpen(true)
+          }}
+          style={styles.backBtn}
+        >
+          <Ionicons name="create-outline" size={16} color={Palette.tint} />
+          <Text style={styles.backText}>{t('settings.edit') ?? 'Edit'}</Text>
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.body}>
@@ -383,11 +401,81 @@ export default function CustomerDetailScreen() {
         recentSales={entries}
         rule={savedRule}
       />
+
+      <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title={t('customers.saveCustomer')}>
+        <View style={styles.editFieldGroup}>
+          <Text style={styles.editFieldLabel}>{t('customers.name')}</Text>
+          <TextInput
+            value={editName}
+            onChangeText={setEditName}
+            placeholder="Ramesh Kumar"
+            placeholderTextColor="#78756E"
+            style={styles.editInput}
+          />
+        </View>
+        <View style={styles.editFieldGroup}>
+          <Text style={styles.editFieldLabel}>{t('customers.phone')}</Text>
+          <TextInput
+            keyboardType="phone-pad"
+            maxLength={10}
+            value={editPhone}
+            onChangeText={setEditPhone}
+            placeholder="9876543210"
+            placeholderTextColor="#78756E"
+            style={styles.editInput}
+          />
+        </View>
+        <View style={styles.editFieldGroup}>
+          <Text style={styles.editFieldLabel}>{t('customers.creditLimit')}</Text>
+          <TextInput
+            keyboardType="number-pad"
+            value={editLimit}
+            onChangeText={setEditLimit}
+            placeholder="5000"
+            placeholderTextColor="#78756E"
+            style={styles.editInput}
+          />
+        </View>
+        {editError ? <Text style={styles.editErrorText}>{editError}</Text> : null}
+        <IosButton
+          label={t('customers.saveCustomer')}
+          onPress={() => {
+            if (!editName.trim()) {
+              setEditError('Enter a customer name.')
+              return
+            }
+            if (!/^[6-9]\d{9}$/.test(editPhone.trim())) {
+              setEditError('Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.')
+              return
+            }
+            setEditError('')
+            void upsertCustomer({
+              id: customer.id,
+              name: editName.trim(),
+              phone: editPhone.trim(),
+              creditLimit: Math.max(0, Number(editLimit) || 0),
+            }).then(() => setEditOpen(false))
+          }}
+        />
+      </Sheet>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
+  editFieldGroup: { gap: 6 },
+  editFieldLabel: { fontSize: 12, fontWeight: '700', color: '#1D1D1F' },
+  editInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    fontSize: 14,
+    color: '#1D1D1F',
+  },
+  editErrorText: { fontSize: 12, fontWeight: '700', color: '#B91C1C' },
   container: {
     flex: 1,
     backgroundColor: Palette.background,

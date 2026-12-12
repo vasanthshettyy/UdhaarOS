@@ -258,6 +258,8 @@ export const translations: Record<AppLanguage, Record<string, string>> = {
     'home.attentionStatus': '{{due}} due today · {{stock}} low stock',
     'home.attentionClear': 'All dues & stock on track',
     'home.review': 'Review →',
+    'home.shopQr': 'Shop QR',
+    'home.askChotu': 'Ask Chotu',
   },
   kn: {
     'tab.home': 'ಕೌಂಟರ್',
@@ -516,6 +518,8 @@ export const translations: Record<AppLanguage, Record<string, string>> = {
     'home.attentionStatus': '{{due}} ಇಂದು ಬಾಕಿ · {{stock}} ಕಡಿಮೆ ಸ್ಟಾಕ್',
     'home.attentionClear': 'ಎಲ್ಲಾ ಬಾಕಿ ಮತ್ತು ಸ್ಟಾಕ್ ಸರಿಯಾಗಿದೆ',
     'home.review': 'ಪರಿಶೀಲಿಸಿ →',
+    'home.shopQr': 'ಅಂಗಡಿ QR',
+    'home.askChotu': 'ಛೋಟು ಕೇಳಿ',
   },
   hi: {
     'tab.home': 'होम',
@@ -774,5 +778,7 @@ export const translations: Record<AppLanguage, Record<string, string>> = {
     'home.attentionStatus': '{{due}} आज बाकी · {{stock}} कम स्टॉक',
     'home.attentionClear': 'सभी बकाया और स्टॉक ठीक हैं',
     'home.review': 'देखें →',
+    'home.shopQr': 'दुकान QR',
+    'home.askChotu': 'छोटू से पूछें',
   },
 }

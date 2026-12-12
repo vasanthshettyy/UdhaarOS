@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -40,6 +41,7 @@ export default function StockScreen() {
   const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
   const [categoryMap, setCategoryMap] = useState<Record<string, string>>({})
+  const [loading, setLoading] = useState(true)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<ProductWithUsage | null>(null)
@@ -66,6 +68,7 @@ export default function StockScreen() {
       setProducts(prodList)
       setLedgerEntries(entries)
       setCategoryMap(catMap)
+      setLoading(false)
     })
   }, [tick])
 
@@ -279,7 +282,11 @@ export default function StockScreen() {
               })}
             </ScrollView>
 
-            {filteredProducts.length === 0 ? (
+            {loading ? (
+              <View style={{ padding: 28, alignItems: 'center', justifyContent: 'center' }}>
+                <ActivityIndicator size="small" color="#4A5A8A" />
+              </View>
+            ) : filteredProducts.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>{t('stock.noProducts')}</Text>
                 <Text style={styles.emptyDesc}>{t('stock.emptyAll')}</Text>

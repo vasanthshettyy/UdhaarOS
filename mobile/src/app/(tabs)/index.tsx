@@ -205,11 +205,11 @@ export default function HomeScreen() {
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Pressable onPress={() => setQrOpen(true)} style={styles.askStoreBtn}>
                 <Ionicons name="qr-code-outline" size={14} color="#4A5A8A" />
-                <Text style={styles.askStoreText}>Shop QR</Text>
+                <Text style={styles.askStoreText}>{t('home.shopQr')}</Text>
               </Pressable>
               <Pressable onPress={() => setAssistantOpen(true)} style={styles.askStoreBtn}>
                 <Ionicons name="sparkles-outline" size={14} color="#4A5A8A" />
-                <Text style={styles.askStoreText}>Ask Chotu</Text>
+                <Text style={styles.askStoreText}>{t('home.askChotu')}</Text>
               </Pressable>
             </View>
           </View>
