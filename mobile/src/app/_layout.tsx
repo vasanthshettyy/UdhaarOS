@@ -6,7 +6,6 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import ConflictModal from '@/components/ConflictModal'
-import QuickBillModal from '@/components/QuickBillModal'
 import { getDashboardStats, useDbTick } from '@/db/queries'
 import { getAppMeta, initDb, setAppMeta } from '@/db/sqlite'
 import { LanguageProvider } from '@/i18n/LanguageContext'
@@ -24,7 +23,6 @@ export default function RootLayout() {
   const [pendingCount, setPendingCount] = useState(0)
   const [conflictCount, setConflictCount] = useState(0)
   const [conflictsOpen, setConflictsOpen] = useState(false)
-  const [quickBillOpen, setQuickBillOpen] = useState(false)
   const [shopName, setShopName] = useState('Udhaar OS')
   const prevOnlineRef = useRef<boolean | null>(null)
 
@@ -101,10 +99,6 @@ export default function RootLayout() {
           </Text>
 
           <View style={styles.actionsRow}>
-            <Pressable onPress={() => setQuickBillOpen(true)} style={styles.billPill}>
-              <Text style={styles.billPillText}>+ Bill</Text>
-            </Pressable>
-
             <Pressable
               onPress={handleManualSync}
               style={[styles.statusPill, isOnline ? styles.statusOnline : styles.statusOffline]}
@@ -142,7 +136,6 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false }} />
 
         <ConflictModal visible={conflictsOpen} onClose={() => setConflictsOpen(false)} />
-        <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
       </View>
     </LanguageProvider>
   )
@@ -166,14 +159,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  billPill: {
-    minHeight: 34,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-  },
-  billPillText: { color: '#1D1D1F', fontSize: 13, fontWeight: '600' },
   statusPill: {
     minHeight: 34,
     paddingHorizontal: 12,

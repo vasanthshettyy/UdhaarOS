@@ -15,12 +15,7 @@ import { useRouter } from 'expo-router'
 import HomeAnalyticsCharts from '@/components/HomeAnalyticsCharts'
 import MerchantQrModal from '@/components/MerchantQrModal'
 import StoreAssistantModal from '@/components/StoreAssistantModal'
-import {
-  AmountText,
-  EmptyState,
-  GroupedRow,
-  GroupedSection,
-} from '@/components/ios'
+import { AmountText, EmptyState, GroupedRow, GroupedSection } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
 import { recordCashPayment, recordCreditSale } from '@/db/mutations'
 import {
@@ -34,9 +29,10 @@ import {
 } from '@/db/queries'
 import { seedSampleKiranaStore } from '@/db/seed'
 import { roundMoney } from '@/db/sqlite'
-import { useTranslation } from '@/i18n/LanguageContext'
+import { getAllReminderRules, getLocalTodayStr } from '@/features/reminders/reminderRules'
 import { localizePersonName, localizeProductName } from '@/i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '@/i18n/kannadaLocalizer'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { formatINR } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
 
@@ -59,6 +55,7 @@ export default function HomeScreen() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
+  const [dueTodayCount, setDueTodayCount] = useState(0)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
 
@@ -82,11 +79,18 @@ export default function HomeScreen() {
       getCustomers(''),
       getProducts('', false),
       getAllLedgerHistory(),
-    ]).then(([nextStats, custList, prodList, historyList]) => {
+      getAllReminderRules(),
+    ]).then(([nextStats, custList, prodList, historyList, rules]) => {
+      const today = getLocalTodayStr()
+      const dueCount = custList.filter((c) => {
+        const rule = rules[c.id]
+        return Boolean(rule && c.balance > 0 && rule.nextDueDate <= today)
+      }).length
       setStats(nextStats)
       setCustomers(custList)
       setProducts(prodList)
       setLedgerEntries(historyList)
+      setDueTodayCount(dueCount)
     })
   }, [tick])
 
@@ -102,14 +106,13 @@ export default function HomeScreen() {
         )
       : roundMoney(Number(cashAmount) || 0)
 
-  const totalLimit = customers.reduce((sum, c) => sum + c.creditLimit, 0)
-  const utilizationPct =
-    totalLimit > 0 ? Math.min(100, Math.round((stats.totalReceivable / totalLimit) * 100)) : 0
   const topCustomers = [...customers]
     .filter((c) => c.balance > 0)
     .sort((a, b) => b.balance - a.balance)
     .slice(0, 5)
   const isEmpty = customers.length === 0 && products.length === 0
+  const lowStockCount = stats.lowStockProducts.length
+  const hasAttention = dueTodayCount > 0 || lowStockCount > 0
 
   const q = pickerSearch.trim().toLowerCase()
   const filteredCustomers = customers.filter(
@@ -168,32 +171,20 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollWrap}>
+      <ScrollView
+        contentContainerStyle={styles.scrollWrap}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.heroBanner}>
-          <View>
-            <Text style={styles.bannerTitle}>{t('home.title')}</Text>
-            <Text style={styles.bannerSub}>{t('home.subtitle')}</Text>
-          </View>
-
-          <View style={styles.kpiRow}>
-            <View style={styles.kpiCol}>
+          <View style={styles.heroTopRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.bannerTitle}>{t('home.title')}</Text>
+              <Text style={styles.bannerSub}>{t('home.subtitle')}</Text>
+            </View>
+            <View style={styles.heroTotalBox}>
               <Text style={styles.kpiLabel}>{t('home.totalToCollect')}</Text>
-              <Text style={styles.kpiBig}>{formatINR(stats.totalReceivable)}</Text>
+              <Text style={styles.kpiHeroBig}>{formatINR(stats.totalReceivable)}</Text>
             </View>
-            <View style={styles.kpiDivider} />
-            <View style={styles.kpiCol}>
-              <Text style={styles.kpiLabel}>{t('home.monthReceived')}</Text>
-              <Text style={styles.kpiBig}>{formatINR(stats.monthCash)}</Text>
-            </View>
-          </View>
-
-          <View style={styles.limitBar}>
-            <View style={styles.limitPctPill}>
-              <Text style={styles.limitPctText}>{utilizationPct}%</Text>
-            </View>
-            <Text style={styles.limitText}>
-              ₹{totalLimit.toLocaleString('en-IN')} {t('home.limit')}
-            </Text>
           </View>
 
           <View style={styles.grid}>
@@ -204,14 +195,6 @@ export default function HomeScreen() {
             <View style={styles.gridCard}>
               <Text style={styles.gridLabel}>{t('home.todayCash')}</Text>
               <Text style={styles.gridVal}>{formatINR(stats.todayCash)}</Text>
-            </View>
-            <View style={styles.gridCard}>
-              <Text style={styles.gridLabel}>{t('home.monthUdhaar')}</Text>
-              <Text style={styles.gridVal}>{formatINR(stats.monthCredit)}</Text>
-            </View>
-            <View style={styles.gridCard}>
-              <Text style={styles.gridLabel}>{t('home.monthCash')}</Text>
-              <Text style={styles.gridVal}>{formatINR(stats.monthCash)}</Text>
             </View>
           </View>
         </View>
@@ -483,6 +466,27 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
+          <Pressable
+            onPress={() =>
+              router.push(
+                (dueTodayCount > 0 || lowStockCount === 0
+                  ? '/(tabs)/customers'
+                  : '/(tabs)/inventory') as never,
+              )
+            }
+            style={styles.attentionStrip}
+          >
+            <Text
+              style={[styles.attentionText, hasAttention && styles.attentionWarn]}
+              numberOfLines={1}
+            >
+              {hasAttention
+                ? t('home.attentionStatus', { due: dueTodayCount, stock: lowStockCount })
+                : t('home.attentionClear')}
+            </Text>
+            <Text style={styles.reviewLink}>{t('home.review')}</Text>
+          </Pressable>
+
           {isEmpty && (
             <GroupedSection>
               <EmptyState
@@ -498,6 +502,8 @@ export default function HomeScreen() {
             customers={customers}
             products={products}
             entries={ledgerEntries}
+            monthCredit={stats.monthCredit}
+            monthCash={stats.monthCash}
           />
 
           {topCustomers.length > 0 && (
@@ -649,60 +655,53 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#4A5A8A' },
-  scrollWrap: { flexGrow: 1 },
+  scrollWrap: { flexGrow: 1, paddingBottom: 110 },
   heroBanner: {
     backgroundColor: '#4A5A8A',
     paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 24,
-    gap: 12,
+    paddingTop: 4,
+    paddingBottom: 14,
+    gap: 10,
   },
-  bannerTitle: { fontSize: 28, fontWeight: '700', color: '#FFFFFF' },
-  bannerSub: { fontSize: 13, color: '#D7DCEB', marginTop: 2 },
-  kpiRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  kpiCol: { flex: 1, gap: 4 },
-  kpiDivider: { width: 1, height: 38, backgroundColor: 'rgba(255,255,255,0.22)', marginHorizontal: 12 },
-  kpiLabel: { fontSize: 12, color: '#D7DCEB' },
-  kpiBig: { fontSize: 22, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
-  limitBar: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
-    padding: 4,
-    paddingRight: 14,
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
-  limitPctPill: {
-    backgroundColor: '#1D1D1F',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+  bannerTitle: { fontSize: 22, fontWeight: '700', color: '#FFFFFF' },
+  bannerSub: { fontSize: 12, color: '#D7DCEB', marginTop: 1 },
+  heroTotalBox: { alignItems: 'flex-end', gap: 1 },
+  kpiLabel: { fontSize: 11, color: '#D7DCEB' },
+  kpiHeroBig: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
-  limitPctText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  limitText: { color: '#1D1D1F', fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  grid: { flexDirection: 'row', gap: 10 },
   gridCard: {
-    width: '48%',
+    flex: 1,
     backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 16,
-    padding: 14,
-    gap: 4,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 2,
   },
   gridCardWhite: { backgroundColor: '#FFFFFF' },
-  gridLabel: { fontSize: 12, color: '#D7DCEB' },
-  gridVal: { fontSize: 18, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
-  gridLabelDark: { fontSize: 12, color: '#62626A' },
-  gridValDark: { fontSize: 18, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
+  gridLabel: { fontSize: 11, color: '#D7DCEB' },
+  gridVal: { fontSize: 16, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  gridLabelDark: { fontSize: 11, color: '#62626A' },
+  gridValDark: { fontSize: 16, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
   sheet: {
     flex: 1,
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 16,
-    paddingTop: 20,
+    paddingTop: 18,
     paddingBottom: 32,
-    gap: 16,
+    gap: 14,
   },
   sheetHeaderRow: {
     flexDirection: 'row',
@@ -776,7 +775,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   qtyStepText: { fontSize: 16, fontWeight: '700', color: '#1D1D1F' },
-  qtyVal: { fontSize: 14, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
   qtyInput: {
     minWidth: 36,
     textAlign: 'center',
@@ -835,21 +833,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   submitText: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
+  attentionStrip: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+  },
+  attentionText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#62626A',
+    fontVariant: ['tabular-nums'],
+  },
+  attentionWarn: { color: '#B45309' },
+  reviewLink: { fontSize: 12, fontWeight: '700', color: '#4A5A8A' },
   rowMain: { flex: 1, gap: 4 },
   rowTitle: { ...Type.body, color: Palette.text },
   rowSub: { ...Type.footnote, color: Palette.textSecondary, fontVariant: ['tabular-nums'] },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  usedInline: { fontSize: 11, fontWeight: '700', color: '#4A5A8A', fontVariant: ['tabular-nums'] },
-  mutedText: { ...Type.callout, color: Palette.textSecondary },
-  restockBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: Palette.tintSubtle,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  restockText: { ...Type.footnote, fontWeight: '600', color: Palette.tint },
   pickerOverlay: {
     flex: 1,
     backgroundColor: 'rgba(29, 29, 31, 0.4)',
