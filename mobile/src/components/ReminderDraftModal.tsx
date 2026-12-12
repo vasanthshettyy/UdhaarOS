@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Image,
   Linking,
   Modal,
   Pressable,
@@ -183,11 +184,13 @@ export default function ReminderDraftModal({
   const profile = getMerchantProfile()
   const shopName = profile?.shopName || 'Shree Ganesh Kirana'
   const [upiId, setUpiId] = useState(profile?.upiId || 'ganeshkirana@upi')
+  const [qrImageUri, setQrImageUri] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     if (!visible) return
     void getDefaultUpiProfile().then((def) => {
       if (def?.upiId) setUpiId(def.upiId)
+      setQrImageUri(def?.qrImageUri)
     })
   }, [visible])
 
@@ -245,15 +248,23 @@ export default function ReminderDraftModal({
         <ScrollView contentContainerStyle={styles.body}>
           <View style={styles.qrCard}>
             <View style={styles.qrWrap}>
-              <Svg width={112} height={112} viewBox="0 0 15 15">
-                {qrGrid.map((row, r) =>
-                  row.map((filled, c) =>
-                    filled ? (
-                      <Rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#4A5A8A" />
-                    ) : null,
-                  ),
-                )}
-              </Svg>
+              {qrImageUri ? (
+                <Image
+                  source={{ uri: qrImageUri }}
+                  style={{ width: 112, height: 112 }}
+                  resizeMode="contain"
+                />
+              ) : (
+                <Svg width={112} height={112} viewBox="0 0 15 15">
+                  {qrGrid.map((row, r) =>
+                    row.map((filled, c) =>
+                      filled ? (
+                        <Rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#4A5A8A" />
+                      ) : null,
+                    ),
+                  )}
+                </Svg>
+              )}
             </View>
             <View style={styles.qrMeta}>
               <Text style={styles.metaLabel}>{t('reminder.pendingBalance')}</Text>

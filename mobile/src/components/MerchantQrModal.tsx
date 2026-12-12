@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Image,
   Linking,
   Modal,
   Pressable,
@@ -135,6 +136,9 @@ export default function MerchantQrModal({ visible, onClose }: MerchantQrModalPro
     await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`)
   }
 
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
+  const showUploadedQr = Boolean(activeProfile?.qrImageUri) && !(Number(amount) > 0)
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={[styles.container, { paddingTop: Math.max(insets.top, 14) }]}>
@@ -149,22 +153,33 @@ export default function MerchantQrModal({ visible, onClose }: MerchantQrModalPro
           <View style={styles.qrCard}>
             <Text style={styles.shopTitle}>{shopName}</Text>
             <View style={styles.qrWrap}>
-              <Svg width={180} height={180} viewBox="0 0 17 17">
-                {qrGrid.map((row, r) =>
-                  row.map((filled, c) =>
-                    filled ? (
-                      <Rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#1D1D1F" />
-                    ) : null,
-                  ),
-                )}
-              </Svg>
+              {showUploadedQr && activeProfile?.qrImageUri ? (
+                <Image
+                  source={{ uri: activeProfile.qrImageUri }}
+                  style={styles.uploadedQr}
+                  resizeMode="contain"
+                />
+              ) : (
+                <Svg width={180} height={180} viewBox="0 0 17 17">
+                  {qrGrid.map((row, r) =>
+                    row.map((filled, c) =>
+                      filled ? (
+                        <Rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#1D1D1F" />
+                      ) : null,
+                    ),
+                  )}
+                </Svg>
+              )}
             </View>
 
             {profiles.length > 1 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.profileChips}>
                 {profiles.map((item) => {
                   const active = item.id === activeProfileId
-                  return (
+                  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
+  const showUploadedQr = Boolean(activeProfile?.qrImageUri) && !(Number(amount) > 0)
+
+  return (
                     <Pressable
                       key={item.id}
                       onPress={() => void handleSelectProfile(item)}
@@ -354,5 +369,6 @@ const styles = StyleSheet.create({
   profileChipActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
   profileChipText: { fontSize: 12, fontWeight: '600', color: '#1D1D1F' },
   profileChipTextActive: { color: '#FFFFFF' },
+  uploadedQr: { width: 180, height: 180 },
 })
 

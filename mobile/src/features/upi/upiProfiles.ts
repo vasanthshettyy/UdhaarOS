@@ -5,6 +5,7 @@ export interface MerchantUpiProfile {
   id: string
   label: string
   upiId: string
+  qrImageUri?: string
   isDefault: boolean
   createdAt: string
 }
@@ -36,6 +37,7 @@ export async function saveUpiProfile(input: {
   id?: string
   label: string
   upiId: string
+  qrImageUri?: string
   setAsDefault?: boolean
 }): Promise<MerchantUpiProfile[]> {
   const list = await getUpiProfiles()
@@ -47,7 +49,13 @@ export async function saveUpiProfile(input: {
   if (input.id) {
     next = list.map((item) =>
       item.id === input.id
-        ? { ...item, label: cleanedLabel, upiId: cleanedUpi, isDefault: makeDefault || item.isDefault }
+        ? {
+            ...item,
+            label: cleanedLabel,
+            upiId: cleanedUpi,
+            qrImageUri: input.qrImageUri !== undefined ? input.qrImageUri : item.qrImageUri,
+            isDefault: makeDefault || item.isDefault,
+          }
         : makeDefault
           ? { ...item, isDefault: false }
           : item,
@@ -57,6 +65,7 @@ export async function saveUpiProfile(input: {
       id: newId(),
       label: cleanedLabel,
       upiId: cleanedUpi,
+      qrImageUri: input.qrImageUri,
       isDefault: makeDefault,
       createdAt: new Date().toISOString(),
     }

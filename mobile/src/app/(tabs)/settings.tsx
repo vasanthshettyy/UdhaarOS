@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
+import * as ImagePicker from 'expo-image-picker'
 import * as Linking from 'expo-linking'
 import * as LocalAuthentication from 'expo-local-authentication'
 import * as WebBrowser from 'expo-web-browser'
@@ -36,6 +37,7 @@ export default function SettingsScreen() {
   const [upiProfiles, setUpiProfiles] = useState<MerchantUpiProfile[]>([])
   const [newUpiLabel, setNewUpiLabel] = useState('')
   const [newUpiId, setNewUpiId] = useState('')
+  const [newQrUri, setNewQrUri] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     setProfile(getMerchantProfile())
@@ -135,6 +137,20 @@ export default function SettingsScreen() {
     setBioLock(!bioLock)
   }
 
+  const pickQrImage = async (): Promise<string | undefined> => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!perm.granted) {
+      setStatusMsg('Allow gallery permission to upload a QR image.')
+      return undefined
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+    })
+    if (res.canceled || !res.assets?.[0]?.uri) return undefined
+    return res.assets[0].uri
+  }
+
   const handleAddUpi = async () => {
     const cleaned = newUpiId.trim()
     if (!cleaned || !cleaned.includes('@')) {
@@ -144,11 +160,13 @@ export default function SettingsScreen() {
     const next = await saveUpiProfile({
       label: newUpiLabel.trim() || 'Shop UPI',
       upiId: cleaned,
+      qrImageUri: newQrUri,
       setAsDefault: upiProfiles.length === 0,
     })
     setUpiProfiles(next)
     setNewUpiLabel('')
     setNewUpiId('')
+    setNewQrUri(undefined)
     setStatusMsg('UPI ID added.')
   }
 
@@ -306,12 +324,33 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>UPI &amp; QR CODES</Text>
         {upiProfiles.map((item) => (
           <View key={item.id} style={styles.upiItemRow}>
+            {item.qrImageUri ? (
+              <Image source={{ uri: item.qrImageUri }} style={styles.qrThumb} />
+            ) : null}
             <View style={{ flex: 1 }}>
               <Text style={styles.upiItemLabel}>
                 {item.label} {item.isDefault ? '• DEFAULT' : ''}
               </Text>
               <Text style={styles.upiItemId}>{item.upiId}</Text>
             </View>
+            <Pressable
+              onPress={() =>
+                void pickQrImage().then(async (uri) => {
+                  if (!uri) return
+                  const next = await saveUpiProfile({
+                    id: item.id,
+                    label: item.label,
+                    upiId: item.upiId,
+                    qrImageUri: uri,
+                  })
+                  setUpiProfiles(next)
+                  setStatusMsg('QR image updated.')
+                })
+              }
+              style={styles.upiActionBtn}
+            >
+              <Text style={styles.upiActionText}>{item.qrImageUri ? 'Change QR' : 'Upload QR'}</Text>
+            </Pressable>
             {!item.isDefault && (
               <Pressable
                 onPress={() => void setDefaultUpiProfile(item.id).then(setUpiProfiles)}
@@ -348,8 +387,16 @@ export default function SettingsScreen() {
             style={[styles.input, { flex: 1.4 }]}
           />
         </View>
-        <Pressable onPress={() => void handleAddUpi()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>+ Add UPI ID / QR</Text>
+        <Pressable
+          onPress={() => void pickQrImage().then((uri) => uri && setNewQrUri(uri))}
+          style={styles.secondaryBtn}
+        >
+          <Text style={styles.secondaryText}>
+            {newQrUri ? 'QR Image Selected ✓' : 'Upload QR Image (Optional)'}
+          </Text>
+        </Pressable>
+        <Pressable onPress={() => void handleAddUpi()} style={styles.primaryBtn}>
+          <Text style={styles.primaryText}>+ Add UPI ID / QR</Text>
         </Pressable>
       </View>
 
@@ -423,6 +470,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   upiAddRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  qrThumb: { width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: '#DEDEE3' },
   profileBox: { gap: 6 },
   profileName: { fontSize: 16, fontWeight: '700', color: '#1D1D1F' },
   profileMeta: { fontSize: 12, color: '#62626A' },
