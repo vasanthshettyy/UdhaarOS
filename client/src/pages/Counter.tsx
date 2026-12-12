@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/dexie'
 import { recordCashPaymentLocal, recordCreditSaleLocal } from '../db/mutations'
+import { seedSampleKiranaStore } from '../db/seed'
 
 export default function Counter() {
   const customers = useLiveQuery(() => db.customers.orderBy('name').toArray(), [], [])
@@ -68,11 +69,20 @@ export default function Counter() {
 
   return (
     <section className="space-y-6">
-      <div className="border-b border-border pb-4">
-        <p className="font-mono text-[11px] tracking-[0.14em] uppercase text-muted">COUNTER</p>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink">
-          Credit Sale &amp; Cash Payment
-        </h1>
+      <div className="border-b border-border pb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] tracking-[0.14em] uppercase text-muted">COUNTER</p>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink">
+            Credit Sale &amp; Cash Payment
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => void seedSampleKiranaStore()}
+          className="min-h-10 px-3 bg-surface border border-border text-ink text-xs font-mono uppercase tracking-wider rounded-md hover:border-ink cursor-pointer"
+        >
+          Load Sample Store
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-6">

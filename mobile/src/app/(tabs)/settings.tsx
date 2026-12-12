@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import * as Linking from 'expo-linking'
 import * as LocalAuthentication from 'expo-local-authentication'
+import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
-import { clearLocalDatabase, seedSampleKiranaStore } from '@/db/seed'
-import { getAppMeta, setAppMeta } from '@/db/sqlite'
-import { loginMerchant, registerMerchant } from '@/lib/api'
+import { deleteAppMeta, getAppMeta, setAppMeta } from '@/db/sqlite'
+import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
 import { runSync } from '@/sync/engine'
-import {
-  replayLastSyncedPacket,
-  toggleSimulateOffline,
-  triggerDemoConflict,
-} from '@/sync/simulator'
 
 export default function SettingsScreen() {
   const tick = useDbTick()
@@ -21,7 +17,6 @@ export default function SettingsScreen() {
   const [upiId, setUpiId] = useState('')
   const [password, setPassword] = useState('')
   const [profile, setProfile] = useState(() => getMerchantProfile())
-  const [simOffline, setSimOffline] = useState(false)
   const [maskPii, setMaskPii] = useState(false)
   const [bioLock, setBioLock] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
@@ -29,11 +24,9 @@ export default function SettingsScreen() {
   useEffect(() => {
     setProfile(getMerchantProfile())
     void Promise.all([
-      getAppMeta<boolean>('simulateOffline'),
       getAppMeta<boolean>('maskPii'),
       getAppMeta<boolean>('bioLock'),
-    ]).then(([sim, mask, bio]) => {
-      setSimOffline(sim === true)
+    ]).then(([mask, bio]) => {
       setMaskPii(mask === true)
       setBioLock(bio === true)
     })
@@ -60,10 +53,42 @@ export default function SettingsScreen() {
     }
   }
 
+  const handleGoogleLogin = async () => {
+    setStatusMsg(null)
+    try {
+      const redirectUrl = Linking.createURL('auth')
+      const result = await WebBrowser.openAuthSessionAsync(
+        `${API_BASE}/auth/google?redirect=${encodeURIComponent(redirectUrl)}`,
+        redirectUrl,
+      )
+      if (result.type === 'success' && result.url) {
+        const parsed = Linking.parse(result.url)
+        const token = typeof parsed.queryParams?.token === 'string' ? parsed.queryParams.token : ''
+        const id = typeof parsed.queryParams?.id === 'string' ? parsed.queryParams.id : ''
+        const shop =
+          typeof parsed.queryParams?.shopName === 'string' ? parsed.queryParams.shopName : ''
+        const mail = typeof parsed.queryParams?.email === 'string' ? parsed.queryParams.email : ''
+        const upi = typeof parsed.queryParams?.upiId === 'string' ? parsed.queryParams.upiId : ''
+        if (token && mail) {
+          const merchant = { id, shopName: shop || mail, email: mail, upiId: upi }
+          await saveAuthSession(token, merchant)
+          setProfile(merchant)
+          await runSync()
+          setStatusMsg(`Signed in as ${merchant.shopName}.`)
+        }
+      }
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Google Sign-In failed.')
+    }
+  }
+
   const handleSignOut = async () => {
     await clearAuthSession()
+    await deleteAppMeta('lastSyncAt')
     setProfile(null)
-    setStatusMsg('Signed out.')
+    setEmail('')
+    setPassword('')
+    setStatusMsg('Signed out. You can now sign in with another account.')
   }
 
   const handleToggleBioLock = async () => {
@@ -77,24 +102,6 @@ export default function SettingsScreen() {
     setBioLock(!bioLock)
   }
 
-  const handleReplay = async () => {
-    try {
-      const res = await replayLastSyncedPacket()
-      setStatusMsg(`Replay result: ${res.status}`)
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Replay failed.')
-    }
-  }
-
-  const handleInjectConflict = async () => {
-    try {
-      await triggerDemoConflict()
-      setStatusMsg('Live conflict injected.')
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Conflict injection failed.')
-    }
-  }
-
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.body}>
       {statusMsg && (
@@ -104,15 +111,15 @@ export default function SettingsScreen() {
       )}
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>MERCHANT CLOUD SYNC</Text>
+        <Text style={styles.sectionTitle}>MERCHANT PROFILE</Text>
         {profile ? (
           <View style={styles.profileBox}>
             <Text style={styles.profileName}>{profile.shopName}</Text>
             <Text style={styles.profileMeta}>
-              {profile.email} • {profile.upiId}
+              {profile.email} • {profile.upiId || 'No UPI ID'}
             </Text>
-            <Pressable onPress={() => void handleSignOut()} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>SIGN OUT</Text>
+            <Pressable onPress={() => void handleSignOut()} style={styles.signOutBtn}>
+              <Text style={styles.signOutText}>SIGN OUT &amp; SWITCH ACCOUNT</Text>
             </Pressable>
           </View>
         ) : (
@@ -173,12 +180,16 @@ export default function SettingsScreen() {
                 {mode === 'login' ? 'SIGN IN & SYNC' : 'REGISTER & SYNC'}
               </Text>
             </Pressable>
+
+            <Pressable onPress={() => void handleGoogleLogin()} style={styles.secondaryBtn}>
+              <Text style={styles.secondaryText}>CONTINUE WITH GOOGLE</Text>
+            </Pressable>
           </View>
         )}
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>PRIVACY & LOCK</Text>
+        <Text style={styles.sectionTitle}>PRIVACY &amp; LOCK</Text>
         <Pressable onPress={() => void handleToggleBioLock()} style={styles.secondaryBtn}>
           <Text style={styles.secondaryText}>
             BIOMETRIC / PIN LOCK: {bioLock ? 'ON' : 'OFF'}
@@ -188,27 +199,6 @@ export default function SettingsScreen() {
           <Text style={styles.secondaryText}>
             MASK CUSTOMER PHONES: {maskPii ? 'ON' : 'OFF'}
           </Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>JUDGE DEMO HARNESS</Text>
-        <Pressable onPress={() => void seedSampleKiranaStore()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>LOAD SAMPLE STORE</Text>
-        </Pressable>
-        <Pressable onPress={() => void clearLocalDatabase()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>CLEAR LOCAL DATA</Text>
-        </Pressable>
-        <Pressable onPress={() => void toggleSimulateOffline()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            SIMULATE OFFLINE: {simOffline ? 'ON' : 'OFF'}
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => void handleReplay()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>REPLAY LAST SYNC PACKET</Text>
-        </Pressable>
-        <Pressable onPress={() => void handleInjectConflict()} style={styles.primaryBtn}>
-          <Text style={styles.primaryText}>INJECT LIVE CONFLICT</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -277,4 +267,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   secondaryText: { fontSize: 12, fontWeight: '700', color: '#141413' },
+  signOutBtn: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    marginTop: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D9480F',
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  signOutText: { fontSize: 12, fontWeight: '700', color: '#D9480F' },
 })

@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Network from 'expo-network'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import ConflictModal from '@/components/ConflictModal'
 import { getDashboardStats, useDbTick } from '@/db/queries'
 import { getAppMeta, initDb } from '@/db/sqlite'
@@ -12,6 +14,7 @@ import { runSync } from '@/sync/engine'
 void SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
+  const insets = useSafeAreaInsets()
   const tick = useDbTick()
   const [ready, setReady] = useState(false)
   const [isOnline, setIsOnline] = useState(true)
@@ -75,7 +78,8 @@ export default function RootLayout() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.topStrip}>
+      <StatusBar style="light" />
+      <View style={[styles.topStrip, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={styles.brandRow}>
           <Text style={styles.brand}>UDHAAR OS</Text>
           <View style={styles.statusPill}>
@@ -109,7 +113,6 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F7F6F2' },
   topStrip: {
-    paddingTop: 44,
     paddingBottom: 10,
     paddingHorizontal: 14,
     backgroundColor: '#141413',

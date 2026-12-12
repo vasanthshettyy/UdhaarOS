@@ -1,6 +1,57 @@
 import { getDb, newId, notifyDbChange } from './sqlite'
 import type { Customer, LedgerEntry, Product } from '../types/contract'
 
+const CUSTOMER_SEEDS: Array<[string, string, number, number]> = [
+  ['Ramesh Kulkarni', '9845123401', 840, 5000],
+  ['Basavaraj Patil', '9845123402', 420, 4000],
+  ['Lakshmi Angadi', '9845123403', 265, 3000],
+  ['Sharanappa Gouda', '9845123404', 0, 5000],
+  ['Meenakshi Desai', '9845123405', 590, 6000],
+  ['Iranna Hiremath', '9845123406', 150, 2500],
+  ['Suresh Nadkarni', '9845123407', 1240, 7500],
+  ['Kavita Joshi', '9845123408', 310, 4000],
+  ['Manjunath Shetty', '9845123409', 1850, 10000],
+  ['Geeta Biradar', '9845123410', 0, 3500],
+  ['Prakash Deshpande', '9845123411', 675, 5000],
+  ['Anitha Korawar', '9845123412', 490, 4500],
+  ['Vinayak Hegde', '9845123413', 920, 6000],
+  ['Sunita Savadi', '9845123414', 180, 3000],
+  ['Mallikarjun Wali', '9845123415', 1420, 8000],
+  ['Deepa Kulkarni', '9845123416', 0, 4000],
+  ['Rajeshwarappa M.', '9845123417', 730, 5000],
+  ['Padma Hosmani', '9845123418', 345, 3500],
+  ['Nagaraj Kalburgi', '9845123419', 1110, 7000],
+  ['Shobha Chougule', '9845123420', 225, 3000],
+]
+
+const PRODUCT_SEEDS: Array<[string, string, string, number, number, number]> = [
+  ['Sona Masoori Rice', 'HBL-RICE-01', 'kg', 62, 45, 10],
+  ['Byadgi Chilli Powder', 'HBL-CHIL-02', 'pkt', 85, 3, 5],
+  ['Toor Dal Unpolished', 'HBL-DAL-03', 'kg', 155, 18, 5],
+  ['Sunflower Cooking Oil', 'HBL-OIL-04', 'L', 140, 4, 6],
+  ['Jaggery Cube Block', 'HBL-JAG-05', 'kg', 68, 22, 5],
+  ['Nandini GoodLife Milk', 'HBL-MLK-06', 'L', 54, 16, 5],
+  ['Ragi Flour Fresh', 'HBL-RGI-07', 'kg', 48, 30, 8],
+  ['Urad Dal Split', 'HBL-URD-08', 'kg', 135, 14, 4],
+  ['Rock Salt Crystal', 'HBL-SLT-09', 'kg', 28, 25, 5],
+  ['Filter Coffee Powder', 'HBL-COF-10', 'pkt', 110, 12, 4],
+  ['Aashirvaad Atta', 'HBL-ATT-11', 'kg', 52, 36, 10],
+  ['Moong Dal Yellow', 'HBL-MNG-12', 'kg', 128, 15, 5],
+  ['Mustard Seeds', 'HBL-MST-13', 'pkt', 35, 2, 5],
+  ['Cumin Jeera Whole', 'HBL-JRA-14', 'pkt', 65, 19, 5],
+  ['Turmeric Powder', 'HBL-TRM-15', 'pkt', 45, 24, 6],
+  ['Groundnut Oil', 'HBL-GNO-16', 'L', 185, 11, 4],
+  ['Poha Thick', 'HBL-POH-17', 'kg', 56, 20, 6],
+  ['Rava Sooji', 'HBL-RAV-18', 'kg', 50, 17, 5],
+  ['Sugar Fine', 'HBL-SUG-19', 'kg', 44, 40, 10],
+  ['Red Label Tea', 'HBL-TEA-20', 'pkt', 145, 3, 5],
+  ['Parle-G Family Pack', 'HBL-BSC-21', 'pkt', 30, 28, 8],
+  ['Maggi 4-Pack', 'HBL-NDL-22', 'pkt', 56, 22, 6],
+  ['Dettol Soap 4-Pack', 'HBL-SOP-23', 'box', 136, 9, 3],
+  ['Surf Excel 1kg', 'HBL-DET-24', 'pkt', 132, 13, 4],
+  ['Colgate Paste 200g', 'HBL-PST-25', 'pcs', 105, 16, 4],
+]
+
 export async function clearLocalDatabase(): Promise<void> {
   const db = await getDb()
   await db.withTransactionAsync(async () => {
@@ -19,197 +70,64 @@ export async function seedSampleKiranaStore(): Promise<void> {
   const db = await getDb()
   const now = new Date()
   const todayIso = now.toISOString()
-  const earlierIso = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString()
 
-  const customers: Customer[] = [
-    {
-      id: newId(),
-      name: 'Ramesh Kulkarni',
-      phone: '9845123401',
-      balance: 840,
-      creditLimit: 5000,
-      version: 0,
-      updatedAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Basavaraj Patil',
-      phone: '9845123402',
-      balance: 420,
-      creditLimit: 4000,
-      version: 0,
-      updatedAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Lakshmi Angadi',
-      phone: '9845123403',
-      balance: 265,
-      creditLimit: 3000,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Sharanappa Gouda',
-      phone: '9845123404',
-      balance: 0,
-      creditLimit: 5000,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Meenakshi Desai',
-      phone: '9845123405',
-      balance: 590,
-      creditLimit: 6000,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Iranna Hiremath',
-      phone: '9845123406',
-      balance: 150,
-      creditLimit: 2500,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-  ]
+  const customers: Customer[] = CUSTOMER_SEEDS.map(([name, phone, balance, creditLimit], i) => ({
+    id: newId(),
+    name,
+    phone,
+    balance,
+    creditLimit,
+    version: 0,
+    updatedAt: i < 6 ? todayIso : new Date(now.getTime() - (i % 7) * 86400000).toISOString(),
+    syncStatus: 'pending',
+  }))
 
-  const products: Product[] = [
-    {
+  const products: Product[] = PRODUCT_SEEDS.map(
+    ([name, sku, unit, price, stockQty, lowStockThreshold], i) => ({
       id: newId(),
-      name: 'Sona Masoori Rice',
-      sku: 'HBL-RICE-01',
-      unit: 'kg',
-      price: 62,
-      stockQty: 45,
-      lowStockThreshold: 10,
+      name,
+      sku,
+      unit,
+      price,
+      stockQty,
+      lowStockThreshold,
       version: 0,
-      updatedAt: todayIso,
+      updatedAt: i < 8 ? todayIso : new Date(now.getTime() - (i % 5) * 86400000).toISOString(),
       syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Byadgi Chilli Powder',
-      sku: 'HBL-CHIL-02',
-      unit: 'pkt',
-      price: 85,
-      stockQty: 3,
-      lowStockThreshold: 5,
-      version: 0,
-      updatedAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Toor Dal Unpolished',
-      sku: 'HBL-DAL-03',
-      unit: 'kg',
-      price: 155,
-      stockQty: 18,
-      lowStockThreshold: 5,
-      version: 0,
-      updatedAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Sunflower Cooking Oil',
-      sku: 'HBL-OIL-04',
-      unit: 'L',
-      price: 140,
-      stockQty: 4,
-      lowStockThreshold: 6,
-      version: 0,
-      updatedAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Jaggery Cube Block',
-      sku: 'HBL-JAG-05',
-      unit: 'kg',
-      price: 68,
-      stockQty: 22,
-      lowStockThreshold: 5,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      name: 'Nandini GoodLife Milk',
-      sku: 'HBL-MLK-06',
-      unit: 'L',
-      price: 54,
-      stockQty: 16,
-      lowStockThreshold: 5,
-      version: 0,
-      updatedAt: earlierIso,
-      syncStatus: 'pending',
-    },
-  ]
+    }),
+  )
 
-  const entries: LedgerEntry[] = [
-    {
+  const entries: LedgerEntry[] = Array.from({ length: 25 }, (_, i) => {
+    const customer = customers[i % customers.length]
+    const product = products[i % products.length]
+    const isCash = i % 5 === 4
+    const qty = (i % 4) + 1
+    const amount = isCash ? 250 + (i % 3) * 150 : product.price * qty
+    const createdAt =
+      i < 8 ? todayIso : new Date(now.getTime() - ((i % 12) + 1) * 86400000).toISOString()
+
+    return {
       id: newId(),
       idempotencyKey: newId(),
-      customerId: customers[0].id,
-      type: 'CREDIT_SALE',
-      amount: 310,
-      items: [
-        {
-          productId: products[0].id,
-          productName: products[0].name,
-          qty: 5,
-          unitPrice: products[0].price,
-          lineTotal: 310,
-        },
-      ],
-      note: 'Morning ration',
-      createdAt: todayIso,
+      customerId: customer.id,
+      type: isCash ? 'CASH_PAYMENT' : 'CREDIT_SALE',
+      amount,
+      items: isCash
+        ? []
+        : [
+            {
+              productId: product.id,
+              productName: product.name,
+              qty,
+              unitPrice: product.price,
+              lineTotal: amount,
+            },
+          ],
+      note: isCash ? 'Cash received at counter' : `${product.name} x${qty}`,
+      createdAt,
       syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      idempotencyKey: newId(),
-      customerId: customers[1].id,
-      type: 'CREDIT_SALE',
-      amount: 420,
-      items: [
-        {
-          productId: products[3].id,
-          productName: products[3].name,
-          qty: 3,
-          unitPrice: products[3].price,
-          lineTotal: 420,
-        },
-      ],
-      note: 'Cooking oil 3L',
-      createdAt: todayIso,
-      syncStatus: 'pending',
-    },
-    {
-      id: newId(),
-      idempotencyKey: newId(),
-      customerId: customers[3].id,
-      type: 'CASH_PAYMENT',
-      amount: 500,
-      items: [],
-      note: 'Weekly settlement',
-      createdAt: todayIso,
-      syncStatus: 'pending',
-    },
-  ]
+    }
+  })
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(`

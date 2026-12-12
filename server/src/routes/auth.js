@@ -140,6 +140,7 @@ router.get('/google', (req, res) => {
     })
   }
 
+  const appRedirect = typeof req.query.redirect === 'string' ? req.query.redirect : ''
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID,
     redirect_uri: getGoogleRedirectUri(req),
@@ -147,6 +148,7 @@ router.get('/google', (req, res) => {
     scope: 'openid email profile',
     access_type: 'online',
     prompt: 'select_account',
+    ...(appRedirect ? { state: appRedirect } : {}),
   })
 
   return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`)
@@ -215,7 +217,11 @@ router.get('/google/callback', async (req, res) => {
       upiId: merchant.upiId,
     })
 
-    return res.redirect(`${clientOrigin}/login?${redirectParams.toString()}`)
+    const stateRedirect = typeof req.query.state === 'string' ? req.query.state : ''
+    const targetUrl = stateRedirect || `${clientOrigin}/login`
+    const separator = targetUrl.includes('?') ? '&' : '?'
+
+    return res.redirect(`${targetUrl}${separator}${redirectParams.toString()}`)
   } catch (err) {
     console.error('Google callback error:', err)
     return res.redirect(`${clientOrigin}/login?googleError=Google+Sign-In+failed.`)

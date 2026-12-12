@@ -1,4 +1,5 @@
 import { db } from '../db/dexie'
+import { getLocalSession } from './localSession'
 import type {
   ResolveConflictRequest,
   ResolveConflictResponse,
@@ -57,7 +58,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   }
 
   const token =
-    typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null
+    (typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null) ||
+    getLocalSession()?.token ||
+    null
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
