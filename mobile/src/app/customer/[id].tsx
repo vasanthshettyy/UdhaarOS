@@ -24,9 +24,8 @@ import {
   type CustomerReminderRule,
   type ReminderFrequency,
 } from '@/features/reminders/reminderRules'
-import { getAppMeta } from '@/db/sqlite'
 import { useTranslation } from '@/i18n/LanguageContext'
-import { formatTime, maskPhone } from '@/lib/format'
+import { formatTime } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
 
 export default function CustomerDetailScreen() {
@@ -36,7 +35,6 @@ export default function CustomerDetailScreen() {
   const tick = useDbTick()
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [entries, setEntries] = useState<LedgerEntry[]>([])
-  const [maskPii, setMaskPii] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
   const [savedRule, setSavedRule] = useState<CustomerReminderRule | null>(null)
   const [frequency, setFrequency] = useState<ReminderFrequency>('WEEKLY')
@@ -49,13 +47,11 @@ export default function CustomerDetailScreen() {
     if (!id) return
     void Promise.all([
       getCustomerDetail(id),
-      getAppMeta<boolean>('maskPii'),
       getAllReminderRules(),
-    ]).then(([detail, mask, rulesMap]) => {
+    ]).then(([detail, rulesMap]) => {
       const rule = rulesMap[id] ?? null
       setCustomer(detail.customer)
       setEntries(detail.entries)
-      setMaskPii(mask === true)
       setSavedRule(rule)
       setFrequency(rule?.frequency ?? 'WEEKLY')
       setDueDate(rule?.nextDueDate ?? getLocalTodayStr())
@@ -101,7 +97,7 @@ export default function CustomerDetailScreen() {
             <Text style={styles.balanceLabel}>{t('customerDetail.outstanding')}</Text>
             <AmountText value={customer.balance} size="hero" />
             <Text style={styles.meta}>
-              {maskPhone(customer.phone, maskPii)} · {t('customers.limitLabel', { amount: Math.round(customer.creditLimit) })}
+              {customer.phone} · {t('customers.limitLabel', { amount: Math.round(customer.creditLimit) })}
             </Text>
           </View>
           {customer.balance > 0 && (
@@ -386,7 +382,6 @@ export default function CustomerDetailScreen() {
         customer={customer}
         recentSales={entries}
         rule={savedRule}
-        maskPii={maskPii}
       />
     </View>
   )

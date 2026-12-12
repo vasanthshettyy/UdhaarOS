@@ -6,7 +6,6 @@ import ReminderDraftModal from '@/components/ReminderDraftModal'
 import { EmptyState, IosButton, Sheet, StatusPill } from '@/components/ios'
 import { upsertCustomer } from '@/db/mutations'
 import { getAllLedgerHistory, getCustomerDetail, getCustomers, useDbTick } from '@/db/queries'
-import { getAppMeta } from '@/db/sqlite'
 import { buildCustomerSegments, type EnrichedCustomer } from '@/features/credit/customerSegments'
 import { getMerchantUpiConfig } from '@/features/payments/upiConfig'
 import { getAllReminderRules, type CustomerReminderRule } from '@/features/reminders/reminderRules'
@@ -27,7 +26,6 @@ export default function CustomersScreen() {
   const [tab, setTab] = useState<CustomerTab>('all')
   const [filter, setFilter] = useState<AllFilter>('ALL')
   const [search, setSearch] = useState('')
-  const [maskPii, setMaskPii] = useState(false)
   const [activeUpiId, setActiveUpiId] = useState('')
   const [customers, setCustomers] = useState<Customer[]>([])
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
@@ -50,13 +48,11 @@ export default function CustomersScreen() {
   useEffect(() => {
     void Promise.all([
       getCustomers(''),
-      getAppMeta<boolean>('maskPii'),
       getAllReminderRules(),
       getAllLedgerHistory(),
       getMerchantUpiConfig(),
-    ]).then(([list, mask, rules, entries, upiCfg]) => {
+    ]).then(([list, rules, entries, upiCfg]) => {
       setCustomers(list)
-      setMaskPii(mask === true)
       setRulesMap(rules)
       setLedger(entries)
       setActiveUpiId(upiCfg.upiId)
@@ -448,7 +444,6 @@ export default function CustomersScreen() {
         customer={draftCustomer}
         recentSales={draftSales}
         rule={draftRule}
-        maskPii={maskPii}
       />
 
       <QuickBillModal

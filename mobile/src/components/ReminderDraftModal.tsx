@@ -19,7 +19,7 @@ import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLoca
 import { useTranslation } from '../i18n/LanguageContext'
 import type { AppLanguage } from '../i18n/translations'
 import { getMerchantProfile } from '../lib/authStore'
-import { formatINR, formatTime, maskPhone } from '../lib/format'
+import { formatINR, formatTime } from '../lib/format'
 import { buildReminderDraft } from '../lib/upiBuilder'
 import type { Customer, LedgerEntry } from '../types/contract'
 
@@ -31,7 +31,6 @@ interface ReminderDraftModalProps {
   customer: Customer | null
   recentSales: LedgerEntry[]
   rule?: CustomerReminderRule | null
-  maskPii?: boolean
 }
 
 function buildQrGrid(seed: string): boolean[][] {
@@ -179,7 +178,6 @@ export default function ReminderDraftModal({
   customer,
   recentSales,
   rule,
-  maskPii = false,
 }: ReminderDraftModalProps) {
   const router = useRouter()
   const { lang, t, displayName } = useTranslation()
@@ -272,7 +270,7 @@ export default function ReminderDraftModal({
             <View style={styles.qrMeta}>
               <Text style={styles.metaLabel}>{t('reminder.pendingBalance')}</Text>
               <Text style={styles.balance}>{formatINR(customer.balance)}</Text>
-              <Text style={styles.phone}>{maskPhone(customer.phone, maskPii)}</Text>
+              <Text style={styles.phone}>{customer.phone}</Text>
               <View style={styles.upiBadgeRow}>
                 <Text style={styles.upiBadgeText} numberOfLines={1}>
                   UPI: {upiId}

@@ -3,11 +3,10 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, Text
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as ImagePicker from 'expo-image-picker'
 import * as Linking from 'expo-linking'
-import * as LocalAuthentication from 'expo-local-authentication'
 import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
 import { clearLocalDatabase } from '@/db/seed'
-import { deleteAppMeta, getAppMeta, setAppMeta } from '@/db/sqlite'
+import { deleteAppMeta } from '@/db/sqlite'
 import {
   deleteUpiProfile,
   getUpiProfiles,
@@ -31,8 +30,6 @@ export default function SettingsScreen() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [profile, setProfile] = useState(() => getMerchantProfile())
-  const [maskPii, setMaskPii] = useState(false)
-  const [bioLock, setBioLock] = useState(false)
   const [authLoading, setAuthLoading] = useState<'manual' | 'google' | 'signout' | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [upiProfiles, setUpiProfiles] = useState<MerchantUpiProfile[]>([])
@@ -42,15 +39,7 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     setProfile(getMerchantProfile())
-    void Promise.all([
-      getAppMeta<boolean>('maskPii'),
-      getAppMeta<boolean>('bioLock'),
-      getUpiProfiles(),
-    ]).then(([mask, bio, upis]) => {
-      setMaskPii(mask === true)
-      setBioLock(bio === true)
-      setUpiProfiles(upis)
-    })
+    void getUpiProfiles().then(setUpiProfiles)
   }, [tick])
 
   const handleAuth = async () => {
@@ -125,17 +114,6 @@ export default function SettingsScreen() {
     } finally {
       setAuthLoading(null)
     }
-  }
-
-  const handleToggleBioLock = async () => {
-    if (!bioLock) {
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Enable Udhaar OS Counter Lock',
-      })
-      if (!result.success) return
-    }
-    await setAppMeta('bioLock', !bioLock)
-    setBioLock(!bioLock)
   }
 
   const pickQrImage = async (): Promise<string | undefined> => {
@@ -407,24 +385,6 @@ export default function SettingsScreen() {
         </Pressable>
         <Pressable onPress={() => void handleAddUpi()} style={styles.primaryBtn}>
           <Text style={styles.primaryText}>+ Add UPI ID / QR</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>{t('settings.privacyLock')}</Text>
-        <Pressable onPress={() => void handleToggleBioLock()} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            {t('settings.bioLock', {
-              state: bioLock ? t('settings.on') : t('settings.off'),
-            })}
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => void setAppMeta('maskPii', !maskPii)} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryText}>
-            {t('settings.maskPhones', {
-              state: maskPii ? t('settings.on') : t('settings.off'),
-            })}
-          </Text>
         </Pressable>
       </View>
     </ScrollView>
