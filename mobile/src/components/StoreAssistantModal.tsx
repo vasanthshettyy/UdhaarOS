@@ -13,6 +13,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useTranslation } from '../i18n/LanguageContext'
 import {
   getAssistantSuggestions,
   queryOfflineStore,
@@ -29,7 +30,7 @@ interface FeedItem {
   reply: AssistantReply
 }
 
-const QUICK_CHIPS = [
+const QUICK_CHIPS_EN = [
   'Today Summary',
   'Today vs Yesterday',
   'Low Stock',
@@ -40,9 +41,36 @@ const QUICK_CHIPS = [
   'Sync & POS',
 ]
 
+const QUICK_CHIPS_HI = [
+  'आज का हिसाब',
+  'आज बनाम कल',
+  'कम स्टॉक',
+  'स्टॉक मूल्य',
+  'बकाया सूची',
+  'अधिक जोखिम',
+  'लिमिट सलाह',
+  'सिंक और पीओएस',
+]
+
+const QUICK_CHIPS_KN = [
+  'ಇಂದಿನ ಲೆಕ್ಕ',
+  'ಇಂದು vs ನಿನ್ನೆ',
+  'ಕಡಿಮೆ ಸ್ಟಾಕ್',
+  'ಸ್ಟಾಕ್ ಮೌಲ್ಯ',
+  'ಬಾಕಿ ಪಟ್ಟಿ',
+  'ಹೆಚ್ಚು ಅಪಾಯ',
+  'ಮಿತಿ ಸಲಹೆ',
+  'ಸಿಂಕ್ ಮತ್ತು ಪಿಒಎಸ್',
+]
+
 export default function StoreAssistantModal({ visible, onClose }: StoreAssistantModalProps) {
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { lang, displayName, displayProduct, displayUnit } = useTranslation()
+  const isHi = lang === 'hi'
+  const isKn = lang === 'kn'
+  const quickChips = isKn ? QUICK_CHIPS_KN : isHi ? QUICK_CHIPS_HI : QUICK_CHIPS_EN
+  const fmt = { lang, displayName, displayProduct, displayUnit }
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const [input, setInput] = useState('')
   const [feed, setFeed] = useState<FeedItem[]>([])
@@ -55,10 +83,10 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
       return
     }
     const timer = setTimeout(() => {
-      void getAssistantSuggestions(input).then(setSuggestions)
+      void getAssistantSuggestions(input, fmt).then(setSuggestions)
     }, 80)
     return () => clearTimeout(timer)
-  }, [input])
+  }, [input, lang])
 
   const handleAsk = async (raw: string) => {
     const query = raw.trim()
@@ -67,7 +95,7 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
     setInput('')
     setSuggestions([])
     try {
-      const reply = await queryOfflineStore(query)
+      const reply = await queryOfflineStore(query, fmt)
       setFeed((prev) => [...prev, { query, reply }])
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60)
     } finally {
@@ -92,10 +120,18 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
             </View>
             <View>
-              <Text style={styles.title}>Chotu</Text>
+              <Text style={styles.title}>
+                {isKn ? 'ಅಂಗಡಿ ಸಹಾಯಕ' : isHi ? 'स्टोर सहायक' : 'Chotu'}
+              </Text>
               <View style={styles.onlineRow}>
                 <View style={styles.onlineDot} />
-                <Text style={styles.subtitle}>Offline SQLite · Instant</Text>
+                <Text style={styles.subtitle}>
+                  {isKn
+                    ? 'ಆಫ್‌ಲೈನ್ ಸ್ಟೋರ್ ಡೇಟಾ · ತಕ್ಷಣದ ಉತ್ತರ'
+                    : isHi
+                      ? 'ऑफ़लाइन स्टोर डेटा · तुरंत जवाब'
+                      : 'Offline SQLite · Instant'}
+                </Text>
               </View>
             </View>
           </View>
@@ -122,13 +158,18 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
               <Ionicons name="sparkles" size={12} color="#4A5A8A" />
             </View>
             <View style={styles.botBubble}>
-              <Text style={styles.botSender}>Chotu</Text>
+              <Text style={styles.botSender}>
+                {isKn ? 'ಛೋಟು (ಅಂಗಡಿ ಸಹಾಯಕ)' : isHi ? 'छोटू (स्टोर सहायक)' : 'Chotu'}
+              </Text>
               <Text style={styles.cardSummary}>
-                Hi! I'm Chotu. Ask me anything about your shop in 1 word or a quick question —
-                stock, pending dues, today's sales, or who bought an item.
+                {isKn
+                  ? 'ನಮಸ್ಕಾರ! ನಿಮ್ಮ ಅಂಗಡಿಯ ಯಾವುದೇ ಲೆಕ್ಕ ಕೇಳಿ — ಸ್ಟಾಕ್, ಬಾಕಿ, ಇಂದಿನ ಮಾರಾಟ ಅಥವಾ ಯಾರು ಏನು ಖರೀದಿಸಿದ್ದಾರೆ.'
+                  : isHi
+                    ? 'नमस्ते! अपनी दुकान का कोई भी हिसाब पूछें — स्टॉक, बकाया, आज की बिक्री, या किसने क्या खरीदा।'
+                    : "Hi! I'm Chotu. Ask me anything about your shop in 1 word or a quick question — stock, pending dues, today's sales, or who bought an item."}
               </Text>
               <View style={styles.followRow}>
-                {QUICK_CHIPS.map((chip) => (
+                {quickChips.map((chip) => (
                   <Pressable
                     key={chip}
                     onPress={() => void handleAsk(chip)}
@@ -214,7 +255,7 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.chipsRow}
           >
-            {(suggestions.length > 0 ? suggestions : QUICK_CHIPS).map((chip) => (
+            {(suggestions.length > 0 ? suggestions : quickChips).map((chip) => (
               <Pressable
                 key={chip}
                 onPress={() => void handleAsk(chip)}
@@ -233,7 +274,13 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
             <TextInput
               value={input}
               onChangeText={setInput}
-              placeholder="Ask: rice, ramesh, low, today..."
+              placeholder={
+                isKn
+                  ? '1 ಪದ ಬರೆಯಿರಿ: ಅಕ್ಕಿ, ರಮೇಶ್, ಕಡಿಮೆ ಸ್ಟಾಕ್, ಇಂದು...'
+                  : isHi
+                    ? '1 शब्द लिखें: चावल, रमेश, कम स्टॉक, आज...'
+                    : 'Ask: rice, ramesh, low, today...'
+              }
               placeholderTextColor="#78756E"
               returnKeyType="send"
               onSubmitEditing={() => void handleAsk(input)}
