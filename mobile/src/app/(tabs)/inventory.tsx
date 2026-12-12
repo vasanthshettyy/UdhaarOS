@@ -140,8 +140,8 @@ export default function StockScreen() {
             <View style={styles.inputRow}>
               <Text style={styles.inputLabel}>Name</Text>
               <TextInput
-                placeholder="Sona Masoori Rice"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. Sona Masoori Rice"
+                placeholderTextColor="#A1A1AA"
                 value={name}
                 onChangeText={setName}
                 style={styles.inputField}
@@ -150,8 +150,8 @@ export default function StockScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>SKU</Text>
               <TextInput
-                placeholder="RICE-01"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. RICE-01"
+                placeholderTextColor="#A1A1AA"
                 value={sku}
                 onChangeText={setSku}
                 autoCapitalize="characters"
@@ -161,8 +161,8 @@ export default function StockScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Unit</Text>
               <TextInput
-                placeholder="kg"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. kg"
+                placeholderTextColor="#A1A1AA"
                 value={unit}
                 onChangeText={setUnit}
                 style={styles.inputField}
@@ -171,8 +171,8 @@ export default function StockScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Price</Text>
               <TextInput
-                placeholder="65"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. 65"
+                placeholderTextColor="#A1A1AA"
                 keyboardType="numeric"
                 value={price}
                 onChangeText={setPrice}
@@ -182,8 +182,8 @@ export default function StockScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Stock qty</Text>
               <TextInput
-                placeholder="20"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. 20"
+                placeholderTextColor="#A1A1AA"
                 keyboardType="numeric"
                 value={stockQty}
                 onChangeText={setStockQty}
@@ -193,8 +193,8 @@ export default function StockScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Low threshold</Text>
               <TextInput
-                placeholder="5"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. 5"
+                placeholderTextColor="#A1A1AA"
                 keyboardType="numeric"
                 value={threshold}
                 onChangeText={setThreshold}

@@ -161,6 +161,28 @@ export async function getAuditLogs(filter: AuditAction | 'ALL'): Promise<AuditLo
   return rows.map(parseAuditRow)
 }
 
+export interface LedgerHistoryItem extends LedgerEntry {
+  customerName: string
+}
+
+export async function getAllLedgerHistory(): Promise<LedgerHistoryItem[]> {
+  const db = await getDb()
+  const [customers, rawEntries] = await Promise.all([
+    db.getAllAsync<Customer>('SELECT id, name FROM customers'),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM ledger_entries ORDER BY createdAt DESC',
+    ),
+  ])
+  const nameMap = new Map(customers.map((c) => [c.id, c.name]))
+  return rawEntries.map((raw) => {
+    const entry = parseEntryRow(raw)
+    return {
+      ...entry,
+      customerName: nameMap.get(entry.customerId) || 'Customer',
+    }
+  })
+}
+
 export async function getConflictMutations(): Promise<SyncMutation[]> {
   const db = await getDb()
   const rows = await db.getAllAsync<Record<string, unknown>>(

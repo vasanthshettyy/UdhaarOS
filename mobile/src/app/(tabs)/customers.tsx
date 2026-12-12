@@ -44,6 +44,10 @@ export default function CustomersScreen() {
       setError('Enter a customer name.')
       return
     }
+    if (!/^[6-9]\d{9}$/.test(phone.trim())) {
+      setError('Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.')
+      return
+    }
     setError('')
     await upsertCustomer({
       name: name.trim(),
@@ -150,8 +154,8 @@ export default function CustomersScreen() {
             <View style={styles.inputRow}>
               <Text style={styles.inputLabel}>Name</Text>
               <TextInput
-                placeholder="Ramesh Kumar"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. Ramesh Kumar"
+                placeholderTextColor="#A1A1AA"
                 value={name}
                 onChangeText={setName}
                 style={styles.inputField}
@@ -160,19 +164,20 @@ export default function CustomersScreen() {
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Phone</Text>
               <TextInput
-                placeholder="9876543210"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="10-digit (6-9...)"
+                placeholderTextColor="#A1A1AA"
                 keyboardType="phone-pad"
+                maxLength={10}
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={(val) => setPhone(val.replace(/\D/g, '').slice(0, 10))}
                 style={styles.inputField}
               />
             </View>
             <View style={[styles.inputRow, styles.rowBorder]}>
               <Text style={styles.inputLabel}>Credit limit</Text>
               <TextInput
-                placeholder="5000"
-                placeholderTextColor={Palette.textSecondary}
+                placeholder="e.g. 5000"
+                placeholderTextColor="#A1A1AA"
                 keyboardType="numeric"
                 value={creditLimit}
                 onChangeText={setCreditLimit}

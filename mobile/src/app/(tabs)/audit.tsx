@@ -1,185 +1,268 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import {
-  EmptyState,
-  GroupedRow,
-  GroupedSection,
-  ScreenHeader,
-  StatusPill,
-} from '@/components/ios'
-import { Palette, Radius, Type } from '@/constants/theme'
-import { getAuditLogs, useDbTick } from '@/db/queries'
-import { formatTime } from '@/lib/format'
-import type { AuditAction, AuditLog } from '@/types/contract'
+import { getAllLedgerHistory, useDbTick, type LedgerHistoryItem } from '@/db/queries'
+import { formatINR, formatTime } from '@/lib/format'
+import { runSync } from '@/sync/engine'
 
-const FILTERS: Array<{ label: string; value: AuditAction | 'ALL' }> = [
+type HistoryFilter = 'ALL' | 'CREDIT_SALE' | 'CASH_PAYMENT' | 'OFFLINE' | 'SYNCED'
+
+const FILTERS: Array<{ label: string; value: HistoryFilter }> = [
   { label: 'All', value: 'ALL' },
-  { label: 'Sales', value: 'CREDIT_SALE' },
-  { label: 'Payments', value: 'CASH_PAYMENT' },
-  { label: 'Stock', value: 'STOCK_ADJUST' },
-  { label: 'Sync', value: 'SYNC_PUSH' },
-  { label: 'Conflicts', value: 'CONFLICT_DETECTED' },
+  { label: 'Udhaar', value: 'CREDIT_SALE' },
+  { label: 'Cash', value: 'CASH_PAYMENT' },
+  { label: 'Offline data', value: 'OFFLINE' },
+  { label: 'Synced', value: 'SYNCED' },
 ]
 
 export default function HistoryScreen() {
   const tick = useDbTick()
-  const [filter, setFilter] = useState<AuditAction | 'ALL'>('ALL')
-  const [logs, setLogs] = useState<AuditLog[]>([])
+  const [filter, setFilter] = useState<HistoryFilter>('ALL')
+  const [entries, setEntries] = useState<LedgerHistoryItem[]>([])
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [syncMsg, setSyncMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    void getAuditLogs(filter).then(setLogs)
-  }, [filter, tick])
+    void getAllLedgerHistory().then(setEntries)
+  }, [tick])
+
+  const offlineCount = entries.filter((e) => e.syncStatus !== 'synced').length
+
+  const filtered = entries.filter((entry) => {
+    if (filter === 'CREDIT_SALE') return entry.type === 'CREDIT_SALE'
+    if (filter === 'CASH_PAYMENT') return entry.type === 'CASH_PAYMENT'
+    if (filter === 'OFFLINE') return entry.syncStatus !== 'synced'
+    if (filter === 'SYNCED') return entry.syncStatus === 'synced'
+    return true
+  })
+
+  const handleManualSync = async () => {
+    setSyncing(true)
+    setSyncMsg(null)
+    try {
+      const summary = await runSync()
+      if (summary.status === 'skipped') {
+        setSyncMsg('Sign in under Settings or check connection to sync.')
+      } else {
+        setSyncMsg(
+          `Synced ${summary.applied} item(s). ${summary.duplicates} duplicates, ${summary.conflicts} conflicts.`,
+        )
+      }
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : 'Sync failed.')
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.body}>
-        <ScreenHeader title="History" />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
+      <View style={styles.headerBar}>
+        <View>
+          <Text style={styles.headerTitle}>History</Text>
+          <Text style={styles.headerSub}>{offlineCount} offline item(s) waiting to sync</Text>
+        </View>
+        <Pressable
+          onPress={() => void handleManualSync()}
+          disabled={syncing}
+          style={styles.syncBtn}
         >
-          {FILTERS.map((item) => {
-            const active = filter === item.value
+          <Text style={styles.syncBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
+        </Pressable>
+      </View>
+
+      {syncMsg && (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>{syncMsg}</Text>
+        </View>
+      )}
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar}>
+        {FILTERS.map((item) => {
+          const active = filter === item.value
+          return (
+            <Pressable
+              key={item.value}
+              onPress={() => setFilter(item.value)}
+              style={[styles.pill, active && styles.pillActive]}
+            >
+              <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                {item.label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </ScrollView>
+
+      <ScrollView contentContainerStyle={styles.list}>
+        {filtered.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No history entries in this view.</Text>
+          </View>
+        ) : (
+          filtered.map((entry) => {
+            const expanded = expandedId === entry.id
+            const isOffline = entry.syncStatus !== 'synced'
             return (
               <Pressable
-                key={item.value}
-                onPress={() => setFilter(item.value)}
-                style={[styles.chip, active && styles.chipActive]}
+                key={entry.id}
+                onPress={() => setExpandedId(expanded ? null : entry.id)}
+                style={styles.card}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {item.label}
-                </Text>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.customerName}>{entry.customerName}</Text>
+                  <Text
+                    style={[
+                      styles.amount,
+                      entry.type === 'CASH_PAYMENT' && styles.amountCash,
+                    ]}
+                  >
+                    {entry.type === 'CREDIT_SALE' ? '+' : '-'}
+                    {formatINR(entry.amount)}
+                  </Text>
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <Text style={styles.timestamp}>{formatTime(entry.createdAt)}</Text>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      isOffline ? styles.badgeOffline : styles.badgeSynced,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusText,
+                        isOffline ? styles.textOffline : styles.textSynced,
+                      ]}
+                    >
+                      {isOffline ? 'OFFLINE DATA' : 'SYNCED'}
+                    </Text>
+                  </View>
+                </View>
+
+                {expanded && (
+                  <View style={styles.detailBox}>
+                    <Text style={styles.detailHeading}>
+                      {entry.type === 'CREDIT_SALE' ? 'ITEMS BOUGHT' : 'CASH PAYMENT'}
+                    </Text>
+                    {entry.items.length > 0 ? (
+                      entry.items.map((item, idx) => (
+                        <View key={`${entry.id}-${idx}`} style={styles.itemRow}>
+                          <Text style={styles.itemText}>
+                            {item.productName} × {item.qty}
+                          </Text>
+                          <Text style={styles.itemPrice}>{formatINR(item.lineTotal)}</Text>
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={styles.itemText}>
+                        {entry.note || 'Cash payment recorded at counter'}
+                      </Text>
+                    )}
+                    {entry.note ? <Text style={styles.noteText}>Note: {entry.note}</Text> : null}
+                  </View>
+                )}
               </Pressable>
             )
-          })}
-        </ScrollView>
-
-        <GroupedSection>
-          {logs.length === 0 ? (
-            <EmptyState
-              title="No history yet"
-              description="Sales, payments, stock adjustments, and sync events appear here."
-            />
-          ) : (
-            logs.map((log, index) => {
-              const expanded = expandedId === log.id
-              const isConflict = log.action === 'CONFLICT_DETECTED'
-              const isPayment = log.action === 'CASH_PAYMENT'
-
-              return (
-                <GroupedRow
-                  key={log.id}
-                  showSeparator={index > 0}
-                  onPress={() => setExpandedId(expanded ? null : log.id)}
-                >
-                  <View style={styles.logCol}>
-                    <View style={styles.topRow}>
-                      <StatusPill
-                        label={log.action.replace(/_/g, ' ').toLowerCase()}
-                        tone={isConflict ? 'danger' : isPayment ? 'received' : 'pending'}
-                      />
-                      <Text style={styles.syncLabel}>
-                        {log.synced ? 'Synced' : 'Local'}
-                      </Text>
-                    </View>
-                    <Text style={styles.summary}>{log.summary}</Text>
-                    <Text style={styles.timestamp}>{formatTime(log.timestamp)}</Text>
-
-                    {expanded && (log.before || log.after) && (
-                      <View style={styles.diffBox}>
-                        {log.before && (
-                          <Text style={styles.diffText}>
-                            Before: {JSON.stringify(log.before)}
-                          </Text>
-                        )}
-                        {log.after && (
-                          <Text style={styles.diffText}>
-                            After: {JSON.stringify(log.after)}
-                          </Text>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                </GroupedRow>
-              )
-            })
-          )}
-        </GroupedSection>
+          })
+        )}
       </ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Palette.background,
-  },
-  body: {
+  container: { flex: 1, backgroundColor: '#F5F5F7' },
+  headerBar: {
     paddingHorizontal: 16,
-    paddingBottom: 32,
-    gap: 14,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderColor: '#DEDEE3',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  filterRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  chip: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: Radius.pill,
-    backgroundColor: Palette.surfaceSecondary,
+  headerTitle: { fontSize: 18, fontWeight: '700', color: '#1D1D1F' },
+  headerSub: { fontSize: 12, color: '#62626A' },
+  syncBtn: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: '#4A5A8A',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  chipActive: {
-    backgroundColor: Palette.tint,
-  },
-  chipText: {
-    ...Type.footnote,
-    fontWeight: '600',
-    color: Palette.textSecondary,
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
-  },
-  logCol: {
-    flex: 1,
-    gap: 4,
-  },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  syncLabel: {
-    ...Type.caption,
-    color: Palette.textSecondary,
-  },
-  summary: {
-    ...Type.callout,
-    fontWeight: '500',
-    color: Palette.text,
-  },
-  timestamp: {
-    ...Type.caption,
-    color: Palette.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  diffBox: {
-    marginTop: 6,
+  syncBtnText: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
+  banner: {
+    marginHorizontal: 16,
+    marginTop: 10,
     padding: 10,
-    backgroundColor: Palette.background,
-    borderRadius: Radius.sm,
-    gap: 4,
+    borderRadius: 8,
+    backgroundColor: '#ECEEF5',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
   },
-  diffText: {
-    ...Type.caption,
-    color: Palette.text,
-    fontVariant: ['tabular-nums'],
+  bannerText: { fontSize: 12, fontWeight: '600', color: '#1D1D1F' },
+  filterBar: {
+    flexGrow: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderColor: '#DEDEE3',
   },
+  pill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: '#ECEEF5',
+    marginRight: 8,
+  },
+  pillActive: { backgroundColor: '#4A5A8A' },
+  pillText: { fontSize: 12, fontWeight: '600', color: '#62626A' },
+  pillTextActive: { color: '#FFFFFF' },
+  list: { padding: 16, gap: 10 },
+  emptyCard: {
+    padding: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 12,
+  },
+  emptyText: { fontSize: 14, color: '#62626A' },
+  card: {
+    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 14,
+    gap: 6,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  customerName: { fontSize: 15, fontWeight: '600', color: '#1D1D1F' },
+  amount: { fontSize: 16, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
+  amountCash: { color: '#3B7355' },
+  timestamp: { fontSize: 12, color: '#62626A', fontVariant: ['tabular-nums'] },
+  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  badgeOffline: { backgroundColor: '#F6F0E3' },
+  badgeSynced: { backgroundColor: '#EAF2ED' },
+  statusText: { fontSize: 10, fontWeight: '700' },
+  textOffline: { color: '#855D14' },
+  textSynced: { color: '#3B7355' },
+  detailBox: {
+    marginTop: 8,
+    padding: 10,
+    backgroundColor: '#F5F5F7',
+    borderRadius: 10,
+    gap: 6,
+  },
+  detailHeading: { fontSize: 10, fontWeight: '700', color: '#62626A', letterSpacing: 0.8 },
+  itemRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  itemText: { fontSize: 13, color: '#1D1D1F' },
+  itemPrice: { fontSize: 13, fontWeight: '600', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
+  noteText: { fontSize: 12, color: '#62626A', marginTop: 2 },
 })

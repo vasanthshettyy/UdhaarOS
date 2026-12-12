@@ -1,76 +1,170 @@
+import { useEffect, useRef, useState } from 'react'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Tabs } from 'expo-router'
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-export default function TabsLayout() {
+interface TabBarInputProps {
+  state: {
+    index: number
+    routes: Array<{ key: string; name: string }>
+  }
+  navigateToTab?: (routeKey: string) => void
+  navigation?: {
+    navigate: (name: string) => void
+  }
+}
+
+const TAB_META: Record<string, { label: string; icon: string; activeIcon: string }> = {
+  index: { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+  customers: { label: 'Customers', icon: 'people-outline', activeIcon: 'people' },
+  inventory: { label: 'Stock', icon: 'cube-outline', activeIcon: 'cube' },
+  audit: { label: 'History', icon: 'receipt-outline', activeIcon: 'receipt' },
+  settings: { label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
+}
+
+function RubberTabBar({ state, navigateToTab, navigation }: TabBarInputProps) {
   const insets = useSafeAreaInsets()
   const bottomPad = Math.max(insets.bottom, 10)
+  const [barWidth, setBarWidth] = useState(0)
+  const translateX = useRef(new Animated.Value(0)).current
+  const scaleX = useRef(new Animated.Value(1)).current
+
+  const tabCount = state.routes.length
+  const horizontalPad = 8
+  const tabWidth = barWidth > 0 ? (barWidth - horizontalPad * 2) / tabCount : 0
+
+  useEffect(() => {
+    if (tabWidth <= 0) return
+    Animated.parallel([
+      Animated.spring(translateX, {
+        toValue: state.index * tabWidth,
+        tension: 65,
+        friction: 8,
+        useNativeDriver: true,
+      }),
+      Animated.sequence([
+        Animated.timing(scaleX, {
+          toValue: 1.12,
+          duration: 90,
+          useNativeDriver: true,
+        }),
+        Animated.spring(scaleX, {
+          toValue: 1,
+          tension: 90,
+          friction: 6,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start()
+  }, [state.index, tabWidth, translateX, scaleX])
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: '#D9480F',
-        tabBarInactiveTintColor: '#6B675E',
-        tabBarStyle: {
-          height: 60 + bottomPad,
-          paddingBottom: bottomPad,
-          paddingTop: 6,
-          backgroundColor: '#FFFFFF',
-          borderTopColor: '#E5E2DA',
-          borderTopWidth: 1,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
-      }}
+    <View
+      onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
+      style={[styles.bar, { paddingBottom: bottomPad }]}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Counter',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'calculator' : 'calculator-outline'} size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="customers"
-        options={{
-          title: 'Customers',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'people' : 'people-outline'} size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="inventory"
-        options={{
-          title: 'Stock',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="audit"
-        options={{
-          title: 'Audit',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'time' : 'time-outline'} size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'settings' : 'settings-outline'} size={22} color={color} />
-          ),
-        }}
-      />
+      {tabWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.sliderPill,
+            {
+              width: tabWidth - 8,
+              left: horizontalPad + 4,
+              transform: [{ translateX }, { scaleX }],
+            },
+          ]}
+        />
+      )}
+
+      {state.routes.map((route, index) => {
+        const focused = state.index === index
+        const meta = TAB_META[route.name] || {
+          label: route.name,
+          icon: 'ellipse-outline',
+          activeIcon: 'ellipse',
+        }
+
+        const onPress = () => {
+          if (!focused) {
+            if (navigateToTab) {
+              navigateToTab(route.key)
+            } else {
+              navigation?.navigate(route.name)
+            }
+          }
+        }
+
+        return (
+          <Pressable
+            key={route.key}
+            onPress={onPress}
+            android_ripple={undefined}
+            style={styles.tabItem}
+          >
+            <Ionicons
+              name={(focused ? meta.activeIcon : meta.icon) as never}
+              size={19}
+              color={focused ? '#FFFFFF' : '#62626A'}
+            />
+            <Text numberOfLines={1} style={[styles.tabLabel, focused && styles.tabLabelActive]}>
+              {meta.label}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+export default function TabsLayout() {
+  return (
+    <Tabs
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <RubberTabBar {...props} />}
+    >
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="customers" options={{ title: 'Customers' }} />
+      <Tabs.Screen name="inventory" options={{ title: 'Stock' }} />
+      <Tabs.Screen name="audit" options={{ title: 'History' }} />
+      <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
     </Tabs>
   )
 }
+
+const styles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingHorizontal: 8,
+    backgroundColor: '#FFFFFF',
+    borderTopColor: '#DEDEE3',
+    borderTopWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+  },
+  sliderPill: {
+    position: 'absolute',
+    top: 8,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: '#4A5A8A',
+  },
+  tabItem: {
+    flex: 1,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#62626A',
+  },
+  tabLabelActive: {
+    color: '#FFFFFF',
+  },
+})

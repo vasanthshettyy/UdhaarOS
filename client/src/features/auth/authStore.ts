@@ -1,4 +1,5 @@
 import { db } from '../../db/dexie'
+import { getLocalSession } from '../../lib/localSession'
 
 export interface MerchantProfile {
   id: string
@@ -11,7 +12,7 @@ const TOKEN_STORAGE_KEY = 'udhaar_auth_token'
 
 export function getAuthToken(): string | null {
   if (typeof localStorage === 'undefined') return null
-  return localStorage.getItem(TOKEN_STORAGE_KEY)
+  return localStorage.getItem(TOKEN_STORAGE_KEY) || getLocalSession()?.token || null
 }
 
 export async function getMerchantProfile(): Promise<MerchantProfile | null> {

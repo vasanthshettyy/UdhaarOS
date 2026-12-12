@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
 import * as LocalAuthentication from 'expo-local-authentication'
 import * as WebBrowser from 'expo-web-browser'
@@ -16,6 +17,7 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState('')
   const [upiId, setUpiId] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [profile, setProfile] = useState(() => getMerchantProfile())
   const [maskPii, setMaskPii] = useState(false)
   const [bioLock, setBioLock] = useState(false)
@@ -145,14 +147,16 @@ export default function SettingsScreen() {
 
             {mode === 'register' && (
               <TextInput
-                placeholder="Shop Name"
+                placeholder="Shop Name (e.g. Shree Ganesh Kirana)"
+                placeholderTextColor="#A1A1AA"
                 value={shopName}
                 onChangeText={setShopName}
                 style={styles.input}
               />
             )}
             <TextInput
-              placeholder="Email"
+              placeholder="Email (e.g. owner@kirana.in)"
+              placeholderTextColor="#A1A1AA"
               autoCapitalize="none"
               keyboardType="email-address"
               value={email}
@@ -161,20 +165,34 @@ export default function SettingsScreen() {
             />
             {mode === 'register' && (
               <TextInput
-                placeholder="UPI ID (shop@upi)"
+                placeholder="UPI ID (e.g. shop@upi)"
+                placeholderTextColor="#A1A1AA"
                 autoCapitalize="none"
                 value={upiId}
                 onChangeText={setUpiId}
                 style={styles.input}
               />
             )}
-            <TextInput
-              placeholder="Password (min 6 chars)"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              style={styles.input}
-            />
+            <View style={styles.passwordWrap}>
+              <TextInput
+                placeholder="Password (min 6 chars)"
+                placeholderTextColor="#A1A1AA"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+                style={styles.passwordInput}
+              />
+              <Pressable
+                onPress={() => setShowPassword((prev) => !prev)}
+                style={styles.eyeBtn}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#62626A"
+                />
+              </Pressable>
+            </View>
             <Pressable onPress={() => void handleAuth()} style={styles.primaryBtn}>
               <Text style={styles.primaryText}>
                 {mode === 'login' ? 'SIGN IN & SYNC' : 'REGISTER & SYNC'}
@@ -206,52 +224,74 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7F6F2' },
+  container: { flex: 1, backgroundColor: '#F5F5F7' },
   body: { padding: 16, gap: 14 },
   banner: {
     padding: 12,
-    backgroundColor: '#141413',
-    borderRadius: 6,
+    backgroundColor: '#4A5A8A',
+    borderRadius: 8,
   },
-  bannerText: { color: '#F7F6F2', fontSize: 12, fontWeight: '600' },
+  bannerText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   card: {
     padding: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    borderColor: '#DEDEE3',
+    borderRadius: 10,
     gap: 10,
   },
-  sectionTitle: { fontSize: 11, fontWeight: '700', color: '#6B675E', letterSpacing: 1 },
+  sectionTitle: { fontSize: 11, fontWeight: '700', color: '#62626A', letterSpacing: 1 },
   profileBox: { gap: 6 },
-  profileName: { fontSize: 16, fontWeight: '700', color: '#141413' },
-  profileMeta: { fontSize: 12, color: '#6B675E' },
+  profileName: { fontSize: 16, fontWeight: '700', color: '#1D1D1F' },
+  profileMeta: { fontSize: 12, color: '#62626A' },
   form: { gap: 10 },
   segment: {
     flexDirection: 'row',
     padding: 4,
-    backgroundColor: '#F7F6F2',
+    backgroundColor: '#ECEEF5',
     borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
   },
-  segBtn: { flex: 1, minHeight: 40, justifyContent: 'center', alignItems: 'center', borderRadius: 4 },
-  segActive: { backgroundColor: '#141413' },
-  segText: { fontSize: 12, fontWeight: '700', color: '#6B675E' },
-  segTextActive: { color: '#F7F6F2' },
+  segBtn: { flex: 1, minHeight: 40, justifyContent: 'center', alignItems: 'center', borderRadius: 6 },
+  segActive: { backgroundColor: '#4A5A8A' },
+  segText: { fontSize: 12, fontWeight: '700', color: '#62626A' },
+  segTextActive: { color: '#FFFFFF' },
   input: {
     minHeight: 48,
     paddingHorizontal: 12,
-    backgroundColor: '#F7F6F2',
+    backgroundColor: '#F5F5F7',
     borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
     fontSize: 14,
+    color: '#1D1D1F',
+  },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 48,
+    backgroundColor: '#F5F5F7',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    paddingLeft: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1D1D1F',
+  },
+  eyeBtn: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: '#D9480F',
-    borderRadius: 6,
+    backgroundColor: '#4A5A8A',
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -259,24 +299,24 @@ const styles = StyleSheet.create({
   secondaryBtn: {
     minHeight: 44,
     paddingHorizontal: 12,
-    backgroundColor: '#F7F6F2',
+    backgroundColor: '#ECEEF5',
     borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 6,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  secondaryText: { fontSize: 12, fontWeight: '700', color: '#141413' },
+  secondaryText: { fontSize: 12, fontWeight: '700', color: '#1D1D1F' },
   signOutBtn: {
     minHeight: 48,
     paddingHorizontal: 12,
     marginTop: 6,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F7ECEB',
     borderWidth: 1,
-    borderColor: '#D9480F',
-    borderRadius: 6,
+    borderColor: '#A2423C',
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  signOutText: { fontSize: 12, fontWeight: '700', color: '#D9480F' },
+  signOutText: { fontSize: 12, fontWeight: '700', color: '#A2423C' },
 })

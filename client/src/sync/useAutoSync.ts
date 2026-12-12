@@ -37,6 +37,8 @@ export function useAutoSync() {
   }, [])
 
   useEffect(() => {
+    void triggerSync()
+
     const handleOnline = () => {
       setNavigatorOnline(true)
       void triggerSync()

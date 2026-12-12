@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [upiId, setUpiId] = useState('')
   const [secret, setSecret] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [googleNotice, setGoogleNotice] = useState<string | null>(null)
@@ -348,19 +350,30 @@ export default function Login() {
                 <Label htmlFor="counter-secret" className="px-2">
                   {mode === 'open' ? 'Password or PIN' : 'Password'}
                 </Label>
-                <Input
-                  id="counter-secret"
-                  name="secret"
-                  type="password"
-                  autoComplete={mode === 'open' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'open' ? '••••' : 'Minimum 4 characters'}
-                  value={secret}
-                  onChange={(e) => {
-                    setSecret(e.target.value)
-                    if (errors.secret) setErrors((prev) => ({ ...prev, secret: undefined }))
-                  }}
-                  aria-invalid={Boolean(errors.secret)}
-                />
+                <div className="relative">
+                  <Input
+                    id="counter-secret"
+                    name="secret"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'open' ? 'current-password' : 'new-password'}
+                    placeholder={mode === 'open' ? '••••' : 'Minimum 4 characters'}
+                    value={secret}
+                    onChange={(e) => {
+                      setSecret(e.target.value)
+                      if (errors.secret) setErrors((prev) => ({ ...prev, secret: undefined }))
+                    }}
+                    aria-invalid={Boolean(errors.secret)}
+                    className="pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {errors.secret && (
                   <p role="alert" className="px-2 text-[13px] text-destructive">
                     {errors.secret}

@@ -72,7 +72,7 @@ function AppShell() {
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex overflow-x-hidden">
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 shrink-0 bg-card border-r border-border">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:sticky lg:top-0 lg:h-dvh shrink-0 bg-card border-r border-border">
         <div className="h-16 px-6 flex items-center gap-3 border-b border-border/60">
           <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-[13px] font-bold">
             U
