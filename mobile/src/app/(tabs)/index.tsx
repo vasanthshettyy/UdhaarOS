@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
-import QuickBillModal from '@/components/QuickBillModal'
+import MerchantQrModal from '@/components/MerchantQrModal'
 import StoreAssistantModal from '@/components/StoreAssistantModal'
 import {
   AmountText,
@@ -51,14 +51,14 @@ const INITIAL_STATS: DashboardStats = {
 }
 
 export default function HomeScreen() {
-  const { lang, setLang, t, displayName, displayProduct, displayUnit } = useTranslation()
+  const { t, displayName, displayProduct, displayUnit } = useTranslation()
   const router = useRouter()
   const tick = useDbTick()
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
-  const [quickBillOpen, setQuickBillOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [qrOpen, setQrOpen] = useState(false)
 
   const [entryMode, setEntryMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>('CREDIT_SALE')
   const [selectedCustomerId, setSelectedCustomerId] = useState('')
@@ -164,31 +164,9 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollWrap}>
         <View style={styles.heroBanner}>
-          <View style={styles.bannerTopRow}>
-            <View>
-              <Text style={styles.bannerTitle}>{t('home.title')}</Text>
-              <Text style={styles.bannerSub}>{t('home.subtitle')}</Text>
-            </View>
-            <View style={styles.langToggle}>
-              <Pressable
-                onPress={() => void setLang('en')}
-                style={[styles.langBtn, lang === 'en' && styles.langBtnActive]}
-              >
-                <Text style={[styles.langText, lang === 'en' && styles.langTextActive]}>EN</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void setLang('kn')}
-                style={[styles.langBtn, lang === 'kn' && styles.langBtnActive]}
-              >
-                <Text style={[styles.langText, lang === 'kn' && styles.langTextActive]}>ಕನ್ನಡ</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void setLang('hi')}
-                style={[styles.langBtn, lang === 'hi' && styles.langBtnActive]}
-              >
-                <Text style={[styles.langText, lang === 'hi' && styles.langTextActive]}>हिंदी</Text>
-              </Pressable>
-            </View>
+          <View>
+            <Text style={styles.bannerTitle}>{t('home.title')}</Text>
+            <Text style={styles.bannerSub}>{t('home.subtitle')}</Text>
           </View>
 
           <View style={styles.kpiRow}>
@@ -235,13 +213,14 @@ export default function HomeScreen() {
         <View style={styles.sheet}>
           <View style={styles.sheetHeaderRow}>
             <Text style={styles.sheetTitle}>{t('home.quickEntry')}</Text>
-            <View style={styles.sheetActions}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Pressable onPress={() => setQrOpen(true)} style={styles.askStoreBtn}>
+                <Ionicons name="qr-code-outline" size={14} color="#4A5A8A" />
+                <Text style={styles.askStoreText}>Shop QR</Text>
+              </Pressable>
               <Pressable onPress={() => setAssistantOpen(true)} style={styles.askStoreBtn}>
                 <Ionicons name="sparkles-outline" size={14} color="#4A5A8A" />
                 <Text style={styles.askStoreText}>Ask Chotu</Text>
-              </Pressable>
-              <Pressable onPress={() => setQuickBillOpen(true)} style={styles.quickBillBtn}>
-                <Text style={styles.quickBillText}>+ Quick Bill</Text>
               </Pressable>
             </View>
           </View>
@@ -310,71 +289,135 @@ export default function HomeScreen() {
 
                 {billItems.map((row, idx) => {
                   const rowProduct = productMap.get(row.productId)
-                  const maxQty = Math.max(1, rowProduct?.stockQty ?? 99)
+                  const maxQty = Math.max(0.25, rowProduct?.stockQty ?? 99)
+                  const isLooseUnit =
+                    rowProduct && /^(kg|ltr|l)$/i.test(rowProduct.unit.trim())
+                  const step = isLooseUnit ? 0.25 : 1
                   return (
-                    <View key={idx} style={styles.productQtyRow}>
-                      <View style={styles.productCol}>
-                        <Pressable
-                          onPress={() => {
-                            setPickerSearch('')
-                            setActiveRowIndex(idx)
-                            setProductPickerOpen(true)
-                          }}
-                          style={styles.selectPill}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.selectText, !rowProduct && styles.placeholderText]}
-                          >
-                            {rowProduct
-                              ? `${displayProduct(rowProduct.name)} (₹${rowProduct.price})`
-                              : t('home.selectItem')}
-                          </Text>
-                          <Ionicons name="chevron-down" size={16} color="#62626A" />
-                        </Pressable>
-                      </View>
-
-                      <View style={styles.qtyCol}>
-                        <View style={styles.qtyStepper}>
+                    <View key={idx} style={styles.billRowWrap}>
+                      <View style={styles.productQtyRow}>
+                        <View style={styles.productCol}>
                           <Pressable
-                            onPress={() =>
-                              setBillItems((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, qty: Math.max(1, item.qty - 1) } : item,
-                                ),
-                              )
-                            }
-                            style={styles.qtyStepBtn}
+                            onPress={() => {
+                              setPickerSearch('')
+                              setActiveRowIndex(idx)
+                              setProductPickerOpen(true)
+                            }}
+                            style={styles.selectPill}
                           >
-                            <Text style={styles.qtyStepText}>-</Text>
-                          </Pressable>
-                          <Text style={styles.qtyVal}>{row.qty}</Text>
-                          <Pressable
-                            onPress={() =>
-                              setBillItems((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, qty: Math.min(maxQty, item.qty + 1) }
-                                    : item,
-                                ),
-                              )
-                            }
-                            style={styles.qtyStepBtn}
-                          >
-                            <Text style={styles.qtyStepText}>+</Text>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.selectText, !rowProduct && styles.placeholderText]}
+                            >
+                              {rowProduct
+                                ? `${displayProduct(rowProduct.name)} (₹${rowProduct.price})`
+                                : t('home.selectItem')}
+                            </Text>
+                            <Ionicons name="chevron-down" size={16} color="#62626A" />
                           </Pressable>
                         </View>
+
+                        <View style={styles.qtyCol}>
+                          <View style={styles.qtyStepper}>
+                            <Pressable
+                              onPress={() =>
+                                setBillItems((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          qty: Math.max(step, roundMoney(item.qty - step)),
+                                        }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              style={styles.qtyStepBtn}
+                            >
+                              <Text style={styles.qtyStepText}>-</Text>
+                            </Pressable>
+                            <TextInput
+                              keyboardType="decimal-pad"
+                              value={String(row.qty)}
+                              onChangeText={(val) => {
+                                const parsed = Number(val)
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  setBillItems((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, qty: Math.min(maxQty, parsed) } : item,
+                                    ),
+                                  )
+                                }
+                              }}
+                              style={styles.qtyInput}
+                            />
+                            <Pressable
+                              onPress={() =>
+                                setBillItems((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          qty: Math.min(maxQty, roundMoney(item.qty + step)),
+                                        }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              style={styles.qtyStepBtn}
+                            >
+                              <Text style={styles.qtyStepText}>+</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+
+                        {billItems.length > 1 && (
+                          <Pressable
+                            onPress={() =>
+                              setBillItems((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            style={styles.removeBtn}
+                          >
+                            <Ionicons name="trash-outline" size={16} color="#A2423C" />
+                          </Pressable>
+                        )}
                       </View>
 
-                      {billItems.length > 1 && (
-                        <Pressable
-                          onPress={() =>
-                            setBillItems((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          style={styles.removeBtn}
-                        >
-                          <Ionicons name="trash-outline" size={16} color="#A2423C" />
-                        </Pressable>
+                      {isLooseUnit && (
+                        <View style={styles.looseChipsRow}>
+                          {[
+                            { label: rowProduct.unit.toLowerCase() === 'kg' ? '250g' : '250ml', val: 0.25 },
+                            { label: rowProduct.unit.toLowerCase() === 'kg' ? '500g' : '500ml', val: 0.5 },
+                            { label: rowProduct.unit.toLowerCase() === 'kg' ? '750g' : '750ml', val: 0.75 },
+                            { label: `1 ${rowProduct.unit}`, val: 1 },
+                          ].map((preset) => (
+                            <Pressable
+                              key={preset.label}
+                              onPress={() =>
+                                setBillItems((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, qty: Math.min(maxQty, preset.val) }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              style={[
+                                styles.looseChip,
+                                row.qty === preset.val && styles.looseChipActive,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.looseChipText,
+                                  row.qty === preset.val && styles.looseChipTextActive,
+                                ]}
+                              >
+                                {preset.label}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
                       )}
                     </View>
                   )
@@ -625,8 +668,8 @@ export default function HomeScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
       <StoreAssistantModal visible={assistantOpen} onClose={() => setAssistantOpen(false)} />
+      <MerchantQrModal visible={qrOpen} onClose={() => setQrOpen(false)} />
     </View>
   )
 }
@@ -643,31 +686,6 @@ const styles = StyleSheet.create({
   },
   bannerTitle: { fontSize: 28, fontWeight: '700', color: '#FFFFFF' },
   bannerSub: { fontSize: 13, color: '#D7DCEB', marginTop: 2 },
-  bannerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  langToggle: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderRadius: 999,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  langBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  langBtnActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  langText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#ECEEF5',
-  },
-  langTextActive: {
-    color: '#1D1D1F',
-  },
   kpiRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   kpiCol: { flex: 1, gap: 4 },
   kpiDivider: { width: 1, height: 38, backgroundColor: 'rgba(255,255,255,0.22)', marginHorizontal: 12 },
@@ -720,7 +738,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sheetTitle: { fontSize: 20, fontWeight: '700', color: '#1D1D1F' },
-  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   askStoreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -733,13 +750,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#ECEEF5',
   },
   askStoreText: { fontSize: 12, fontWeight: '700', color: '#4A5A8A' },
-  quickBillBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#4A5A8A',
-  },
-  quickBillText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   entryCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -794,6 +804,28 @@ const styles = StyleSheet.create({
   },
   qtyStepText: { fontSize: 16, fontWeight: '700', color: '#1D1D1F' },
   qtyVal: { fontSize: 14, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
+  qtyInput: {
+    minWidth: 36,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1D1D1F',
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 0,
+  },
+  billRowWrap: { gap: 6 },
+  looseChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  looseChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+  },
+  looseChipActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  looseChipText: { fontSize: 11, fontWeight: '700', color: '#1D1D1F' },
+  looseChipTextActive: { color: '#FFFFFF' },
   removeBtn: {
     width: 40,
     minHeight: 46,

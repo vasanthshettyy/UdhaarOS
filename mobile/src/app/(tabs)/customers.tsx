@@ -14,7 +14,7 @@ import {
   StatusPill,
 } from '@/components/ios'
 import { Palette, Radius, Type } from '@/constants/theme'
-import { upsertCustomer } from '@/db/mutations'
+import { recordCashPayment, upsertCustomer } from '@/db/mutations'
 import { getAllLedgerHistory, getCustomerDetail, getCustomers, useDbTick } from '@/db/queries'
 import { getAppMeta } from '@/db/sqlite'
 import {
@@ -250,12 +250,26 @@ export default function CustomersScreen() {
                           </Text>
                         </View>
                       </View>
-                      <Pressable
-                        onPress={() => void openDraftForCustomer(item.customer)}
-                        style={styles.draftBtn}
-                      >
-                        <Text style={styles.draftBtnText}>{t('customers.draftAndSend')}</Text>
-                      </Pressable>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <Pressable
+                          onPress={() =>
+                            void recordCashPayment({
+                              customerId: item.customer.id,
+                              amount: item.customer.balance,
+                              note: 'UPI / Cash settled',
+                            })
+                          }
+                          style={styles.markPaidBtn}
+                        >
+                          <Text style={styles.markPaidText}>Mark Paid</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => void openDraftForCustomer(item.customer)}
+                          style={styles.draftBtn}
+                        >
+                          <Text style={styles.draftBtnText}>{t('customers.draftAndSend')}</Text>
+                        </Pressable>
+                      </View>
                     </View>
                   )
                 })}
@@ -712,6 +726,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
+  markPaidBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#15803D',
+    backgroundColor: '#ECFDF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  markPaidText: { fontSize: 12, fontWeight: '700', color: '#15803D' },
   bulkLabel: {
     fontSize: 11,
     fontWeight: '700',

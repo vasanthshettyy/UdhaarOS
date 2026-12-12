@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
 import * as LocalAuthentication from 'expo-local-authentication'
@@ -7,6 +7,13 @@ import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
 import { clearLocalDatabase } from '@/db/seed'
 import { deleteAppMeta, getAppMeta, setAppMeta } from '@/db/sqlite'
+import {
+  deleteUpiProfile,
+  getUpiProfiles,
+  saveUpiProfile,
+  setDefaultUpiProfile,
+  type MerchantUpiProfile,
+} from '@/features/upi/upiProfiles'
 import { useTranslation } from '@/i18n/LanguageContext'
 import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
@@ -24,20 +31,28 @@ export default function SettingsScreen() {
   const [profile, setProfile] = useState(() => getMerchantProfile())
   const [maskPii, setMaskPii] = useState(false)
   const [bioLock, setBioLock] = useState(false)
+  const [authLoading, setAuthLoading] = useState<'manual' | 'google' | 'signout' | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [upiProfiles, setUpiProfiles] = useState<MerchantUpiProfile[]>([])
+  const [newUpiLabel, setNewUpiLabel] = useState('')
+  const [newUpiId, setNewUpiId] = useState('')
 
   useEffect(() => {
     setProfile(getMerchantProfile())
     void Promise.all([
       getAppMeta<boolean>('maskPii'),
       getAppMeta<boolean>('bioLock'),
-    ]).then(([mask, bio]) => {
+      getUpiProfiles(),
+    ]).then(([mask, bio, upis]) => {
       setMaskPii(mask === true)
       setBioLock(bio === true)
+      setUpiProfiles(upis)
     })
   }, [tick])
 
   const handleAuth = async () => {
+    if (authLoading) return
+    setAuthLoading('manual')
     setStatusMsg(null)
     try {
       const res =
@@ -55,10 +70,14 @@ export default function SettingsScreen() {
       setStatusMsg(`Signed in as ${res.merchant.shopName}.`)
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Authentication failed.')
+    } finally {
+      setAuthLoading(null)
     }
   }
 
   const handleGoogleLogin = async () => {
+    if (authLoading) return
+    setAuthLoading('google')
     setStatusMsg(null)
     try {
       const redirectUrl = Linking.createURL('auth')
@@ -84,17 +103,25 @@ export default function SettingsScreen() {
       }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Google Sign-In failed.')
+    } finally {
+      setAuthLoading(null)
     }
   }
 
   const handleSignOut = async () => {
-    await clearAuthSession()
-    await clearLocalDatabase()
-    await deleteAppMeta('lastSyncAt')
-    setProfile(null)
-    setEmail('')
-    setPassword('')
-    setStatusMsg('Signed out. Local cache cleared for next account.')
+    if (authLoading) return
+    setAuthLoading('signout')
+    try {
+      await clearAuthSession()
+      await clearLocalDatabase()
+      await deleteAppMeta('lastSyncAt')
+      setProfile(null)
+      setEmail('')
+      setPassword('')
+      setStatusMsg('Signed out. Local cache cleared for next account.')
+    } finally {
+      setAuthLoading(null)
+    }
   }
 
   const handleToggleBioLock = async () => {
@@ -106,6 +133,23 @@ export default function SettingsScreen() {
     }
     await setAppMeta('bioLock', !bioLock)
     setBioLock(!bioLock)
+  }
+
+  const handleAddUpi = async () => {
+    const cleaned = newUpiId.trim()
+    if (!cleaned || !cleaned.includes('@')) {
+      setStatusMsg('Enter a valid UPI ID (e.g. shop@upi).')
+      return
+    }
+    const next = await saveUpiProfile({
+      label: newUpiLabel.trim() || 'Shop UPI',
+      upiId: cleaned,
+      setAsDefault: upiProfiles.length === 0,
+    })
+    setUpiProfiles(next)
+    setNewUpiLabel('')
+    setNewUpiId('')
+    setStatusMsg('UPI ID added.')
   }
 
   return (
@@ -148,8 +192,16 @@ export default function SettingsScreen() {
             <Text style={styles.profileMeta}>
               {profile.email} • {profile.upiId || t('settings.noUpi')}
             </Text>
-            <Pressable onPress={() => void handleSignOut()} style={styles.signOutBtn}>
-              <Text style={styles.signOutText}>{t('settings.signOut')}</Text>
+            <Pressable
+              onPress={() => void handleSignOut()}
+              disabled={authLoading !== null}
+              style={[styles.signOutBtn, authLoading !== null && styles.btnDisabled]}
+            >
+              {authLoading === 'signout' ? (
+                <ActivityIndicator size="small" color="#A2423C" />
+              ) : (
+                <Text style={styles.signOutText}>{t('settings.signOut')}</Text>
+              )}
             </Pressable>
           </View>
         ) : (
@@ -221,17 +273,84 @@ export default function SettingsScreen() {
                 />
               </Pressable>
             </View>
-            <Pressable onPress={() => void handleAuth()} style={styles.primaryBtn}>
-              <Text style={styles.primaryText}>
-                {mode === 'login' ? t('settings.signInSync') : t('settings.registerSync')}
-              </Text>
+            <Pressable
+              onPress={() => void handleAuth()}
+              disabled={authLoading !== null}
+              style={[styles.primaryBtn, authLoading !== null && styles.btnDisabled]}
+            >
+              {authLoading === 'manual' ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryText}>
+                  {mode === 'login' ? t('settings.signInSync') : t('settings.registerSync')}
+                </Text>
+              )}
             </Pressable>
 
-            <Pressable onPress={() => void handleGoogleLogin()} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>{t('settings.continueGoogle')}</Text>
+            <Pressable
+              onPress={() => void handleGoogleLogin()}
+              disabled={authLoading !== null}
+              style={[styles.secondaryBtn, authLoading !== null && styles.btnDisabled]}
+            >
+              {authLoading === 'google' ? (
+                <ActivityIndicator size="small" color="#4A5A8A" />
+              ) : (
+                <Text style={styles.secondaryText}>{t('settings.continueGoogle')}</Text>
+              )}
             </Pressable>
           </View>
         )}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>UPI &amp; QR CODES</Text>
+        {upiProfiles.map((item) => (
+          <View key={item.id} style={styles.upiItemRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.upiItemLabel}>
+                {item.label} {item.isDefault ? '• DEFAULT' : ''}
+              </Text>
+              <Text style={styles.upiItemId}>{item.upiId}</Text>
+            </View>
+            {!item.isDefault && (
+              <Pressable
+                onPress={() => void setDefaultUpiProfile(item.id).then(setUpiProfiles)}
+                style={styles.upiActionBtn}
+              >
+                <Text style={styles.upiActionText}>Set Default</Text>
+              </Pressable>
+            )}
+            {upiProfiles.length > 1 && (
+              <Pressable
+                onPress={() => void deleteUpiProfile(item.id).then(setUpiProfiles)}
+                style={styles.upiDeleteBtn}
+              >
+                <Ionicons name="trash-outline" size={14} color="#B91C1C" />
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+        <View style={styles.upiAddRow}>
+          <TextInput
+            placeholder="Label (e.g. GPay)"
+            placeholderTextColor="#A1A1AA"
+            value={newUpiLabel}
+            onChangeText={setNewUpiLabel}
+            style={[styles.input, { flex: 1 }]}
+          />
+          <TextInput
+            placeholder="shop@upi"
+            placeholderTextColor="#A1A1AA"
+            autoCapitalize="none"
+            value={newUpiId}
+            onChangeText={setNewUpiId}
+            style={[styles.input, { flex: 1.4 }]}
+          />
+        </View>
+        <Pressable onPress={() => void handleAddUpi()} style={styles.secondaryBtn}>
+          <Text style={styles.secondaryText}>+ Add UPI ID / QR</Text>
+        </Pressable>
       </View>
 
       <View style={styles.card}>
@@ -273,6 +392,37 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: { fontSize: 11, fontWeight: '700', color: '#62626A', letterSpacing: 1 },
+  btnDisabled: { opacity: 0.65 },
+  upiItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderColor: '#ECEEF5',
+  },
+  upiItemLabel: { fontSize: 12, fontWeight: '700', color: '#1D1D1F' },
+  upiItemId: { fontSize: 12, color: '#4A5A8A', fontWeight: '600' },
+  upiActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+  },
+  upiActionText: { fontSize: 11, fontWeight: '700', color: '#4A5A8A' },
+  upiDeleteBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  upiAddRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   profileBox: { gap: 6 },
   profileName: { fontSize: 16, fontWeight: '700', color: '#1D1D1F' },
   profileMeta: { fontSize: 12, color: '#62626A' },

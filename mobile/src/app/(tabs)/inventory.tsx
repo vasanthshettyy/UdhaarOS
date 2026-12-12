@@ -26,7 +26,7 @@ import { formatINR } from '@/lib/format'
 import type { LedgerEntry } from '@/types/contract'
 
 type InventoryTab = 'all' | 'low' | 'insights'
-const UNIT_CHIPS = ['pcs', 'kg', 'ltr', 'pkt']
+const UNIT_CHIPS = ['pcs', 'kg', 'gm', 'ltr', 'ml', 'pkt']
 const THRESHOLD_CHIPS = [3, 5, 10]
 const STOCK_QUICK_CHIPS = [5, 10, 25]
 
@@ -43,6 +43,12 @@ export default function StockScreen() {
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<ProductWithUsage | null>(null)
+  const [orderSheetOpen, setOrderSheetOpen] = useState(false)
+  const [orderPickerOpen, setOrderPickerOpen] = useState(false)
+  const [orderPickerSearch, setOrderPickerSearch] = useState('')
+  const [orderItems, setOrderItems] = useState<
+    Array<{ id: string; name: string; unit: string; qty: number }>
+  >([])
   const [name, setName] = useState('')
   const [category, setCategory] = useState<string>(CATEGORY_PRESETS[0])
   const [price, setPrice] = useState('')
@@ -145,22 +151,36 @@ export default function StockScreen() {
     setModalOpen(false)
   }
 
-  const handleShareOrderList = async () => {
+  const openShareOrderSheet = () => {
     if (lowAndEmptyList.length === 0) return
-    const lines = [
-      'Restock Order List:',
-      ...lowAndEmptyList.map(
-        (p) =>
-          `• ${p.name} (${p.stockQty} ${p.unit} left, alert ≤ ${p.lowStockThreshold})`,
-      ),
+    setOrderItems(
+      lowAndEmptyList.map((p) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit,
+        qty: Math.max(1, p.lowStockThreshold * 2 - p.stockQty),
+      })),
+    )
+    setOrderPickerOpen(false)
+    setOrderPickerSearch('')
+    setOrderSheetOpen(true)
+  }
+
+  const buildOrderMessage = () =>
+    [
+      'Order List:',
+      ...orderItems.map((item) => `• ${item.name} - ${item.qty} ${item.unit}`),
     ].join('\n')
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(lines)}`
-    const canWa = await Linking.canOpenURL(waUrl).catch(() => false)
-    if (canWa) {
-      await Linking.openURL(waUrl)
+
+  const handleSendOrder = async (channel: 'whatsapp' | 'sms') => {
+    if (orderItems.length === 0) return
+    const text = buildOrderMessage()
+    if (channel === 'whatsapp') {
+      await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`)
     } else {
-      await Linking.openURL(`sms:?body=${encodeURIComponent(lines)}`)
+      await Linking.openURL(`sms:?body=${encodeURIComponent(text)}`)
     }
+    setOrderSheetOpen(false)
   }
 
   return (
@@ -371,7 +391,7 @@ export default function StockScreen() {
               </View>
             ) : (
               <>
-                <Pressable onPress={() => void handleShareOrderList()} style={styles.shareBtn}>
+                <Pressable onPress={openShareOrderSheet} style={styles.shareBtn}>
                   <Ionicons name="share-outline" size={16} color="#FFFFFF" />
                   <Text style={styles.shareBtnText}>{t('stock.shareOrder')}</Text>
                 </Pressable>
@@ -654,6 +674,138 @@ export default function StockScreen() {
           </Pressable>
         </ScrollView>
       </Sheet>
+
+      <Sheet
+        visible={orderSheetOpen}
+        title={t('stock.shareOrder')}
+        onClose={() => setOrderSheetOpen(false)}
+      >
+        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+          {orderItems.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyDesc}>{t('stock.noProducts')}</Text>
+            </View>
+          ) : (
+            orderItems.map((item) => (
+              <View key={item.id} style={styles.orderRow}>
+                <View style={styles.cardLeft}>
+                  <Text style={styles.itemName}>{displayProduct(item.name)}</Text>
+                  <Text style={styles.priceText}>{displayUnit(item.unit)}</Text>
+                </View>
+                <View style={styles.orderControls}>
+                  <Pressable
+                    onPress={() =>
+                      setOrderItems((prev) =>
+                        prev.map((x) =>
+                          x.id === item.id ? { ...x, qty: Math.max(1, x.qty - 1) } : x,
+                        ),
+                      )
+                    }
+                    style={styles.orderStepBtn}
+                  >
+                    <Text style={styles.qtyBtnText}>-</Text>
+                  </Pressable>
+                  <TextInput
+                    keyboardType="numeric"
+                    value={String(item.qty)}
+                    onChangeText={(val) => {
+                      const n = Math.max(1, Number(val.replace(/\D/g, '')) || 1)
+                      setOrderItems((prev) =>
+                        prev.map((x) => (x.id === item.id ? { ...x, qty: n } : x)),
+                      )
+                    }}
+                    style={styles.orderQtyInput}
+                  />
+                  <Pressable
+                    onPress={() =>
+                      setOrderItems((prev) =>
+                        prev.map((x) => (x.id === item.id ? { ...x, qty: x.qty + 1 } : x)),
+                      )
+                    }
+                    style={styles.orderStepBtn}
+                  >
+                    <Text style={styles.qtyBtnText}>+</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      setOrderItems((prev) => prev.filter((x) => x.id !== item.id))
+                    }
+                    style={styles.orderRemoveBtn}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#B91C1C" />
+                  </Pressable>
+                </View>
+              </View>
+            ))
+          )}
+
+          <Pressable
+            onPress={() => setOrderPickerOpen((prev) => !prev)}
+            style={styles.addMoreBtn}
+          >
+            <Ionicons name={orderPickerOpen ? 'chevron-up' : 'add'} size={16} color="#4A5A8A" />
+            <Text style={styles.addMoreText}>
+              {orderPickerOpen ? t('reminder.close') : t('home.addItem')}
+            </Text>
+          </Pressable>
+
+          {orderPickerOpen && (
+            <View style={styles.pickerBox}>
+              <TextInput
+                placeholder={t('stock.searchPlaceholder')}
+                placeholderTextColor="#78756E"
+                value={orderPickerSearch}
+                onChangeText={setOrderPickerSearch}
+                style={styles.input}
+              />
+              {products
+                .filter((p) => {
+                  if (orderItems.some((item) => item.id === p.id)) return false
+                  const q = orderPickerSearch.trim().toLowerCase()
+                  if (!q) return true
+                  return (
+                    p.name.toLowerCase().includes(q) ||
+                    localizeProductNameKn(p.name).toLowerCase().includes(q) ||
+                    localizeProductName(p.name, 'hi').toLowerCase().includes(q)
+                  )
+                })
+                .slice(0, 8)
+                .map((p) => (
+                  <Pressable
+                    key={p.id}
+                    onPress={() =>
+                      setOrderItems((prev) => [
+                        ...prev,
+                        { id: p.id, name: p.name, unit: p.unit, qty: 10 },
+                      ])
+                    }
+                    style={styles.pickerItemRow}
+                  >
+                    <Text style={styles.itemName}>{displayProduct(p.name)}</Text>
+                    <Text style={styles.addMoreText}>+ {displayUnit(p.unit)}</Text>
+                  </Pressable>
+                ))}
+            </View>
+          )}
+
+          {orderItems.length > 0 && (
+            <View style={styles.orderActions}>
+              <Pressable
+                onPress={() => void handleSendOrder('whatsapp')}
+                style={styles.saveBtn}
+              >
+                <Text style={styles.saveBtnText}>{t('reminder.sendWhatsApp')}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleSendOrder('sms')}
+                style={styles.smsOrderBtn}
+              >
+                <Text style={styles.smsOrderText}>{t('reminder.sendSms')}</Text>
+              </Pressable>
+            </View>
+          )}
+        </ScrollView>
+      </Sheet>
     </View>
   )
 }
@@ -911,4 +1063,89 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   saveBtnText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  orderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+  },
+  orderControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  orderStepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#F5F5F7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  orderQtyInput: {
+    width: 48,
+    height: 36,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#141413',
+    fontVariant: ['tabular-nums'],
+  },
+  orderRemoveBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  orderActions: { gap: 10, marginTop: 6 },
+  smsOrderBtn: {
+    minHeight: 46,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  smsOrderText: { fontSize: 14, fontWeight: '700', color: '#4A5A8A' },
+  addMoreBtn: {
+    minHeight: 42,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  addMoreText: { fontSize: 13, fontWeight: '700', color: '#4A5A8A' },
+  pickerBox: {
+    padding: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    gap: 8,
+  },
+  pickerItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderColor: '#F5F5F7',
+  },
 })

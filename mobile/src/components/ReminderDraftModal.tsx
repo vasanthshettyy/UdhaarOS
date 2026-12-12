@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import Svg, { Rect } from 'react-native-svg'
 import { markReminderSent, type CustomerReminderRule } from '../features/reminders/reminderRules'
+import { getDefaultUpiProfile } from '../features/upi/upiProfiles'
 import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
 import { useTranslation } from '../i18n/LanguageContext'
@@ -181,7 +182,14 @@ export default function ReminderDraftModal({
   const { lang, t, displayName } = useTranslation()
   const profile = getMerchantProfile()
   const shopName = profile?.shopName || 'Shree Ganesh Kirana'
-  const upiId = profile?.upiId || 'ganeshkirana@upi'
+  const [upiId, setUpiId] = useState(profile?.upiId || 'ganeshkirana@upi')
+
+  useEffect(() => {
+    if (!visible) return
+    void getDefaultUpiProfile().then((def) => {
+      if (def?.upiId) setUpiId(def.upiId)
+    })
+  }, [visible])
 
   const [tone, setTone] = useState<DraftTone>('ITEMIZED')
   const [draft, setDraft] = useState('')

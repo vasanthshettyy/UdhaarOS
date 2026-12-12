@@ -12,7 +12,7 @@ import {
   StatusPill,
 } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
-import { upsertCustomer } from '@/db/mutations'
+import { recordCashPayment, upsertCustomer } from '@/db/mutations'
 import { getCustomerDetail, useDbTick } from '@/db/queries'
 import { evaluateCustomerTrust } from '@/features/credit/trustAdvisor'
 import {
@@ -105,10 +105,21 @@ export default function CustomerDetailScreen() {
             </Text>
           </View>
           {customer.balance > 0 && (
-            <View style={styles.actionWrap}>
+            <View style={[styles.actionWrap, { gap: 8 }]}>
               <IosButton
                 label={t('reminder.sendItemized')}
                 onPress={() => setReminderOpen(true)}
+              />
+              <IosButton
+                label={`Mark Paid (₹${customer.balance.toFixed(0)})`}
+                onPress={() =>
+                  void recordCashPayment({
+                    customerId: customer.id,
+                    amount: customer.balance,
+                    note: 'UPI / Cash settled',
+                  })
+                }
+                variant="secondary"
               />
             </View>
           )}
