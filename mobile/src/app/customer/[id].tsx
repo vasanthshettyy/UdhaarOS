@@ -126,6 +126,22 @@ export default function CustomerDetailScreen() {
         </GroupedSection>
 
         {(() => {
+          if (entries.length === 0 && customer.balance <= 0) {
+            return (
+              <GroupedSection header={t('trust.creditHealth')}>
+                <View style={styles.trustCard}>
+                  <View style={styles.trustHeader}>
+                    <Text style={[styles.trustScore, { color: '#6E6B64' }]}>0 / 100</Text>
+                    <View style={[styles.tierBadge, { borderColor: '#E5E2DA' }]}>
+                      <Text style={[styles.tierText, { color: '#6E6B64' }]}>
+                        {t('customerDetail.noTx')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </GroupedSection>
+            )
+          }
           const trust = evaluateCustomerTrust(customer, entries)
           const trustColor =
             trust.tier === 'Reliable'

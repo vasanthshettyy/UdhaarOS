@@ -36,11 +36,22 @@ export function evaluateCustomerTrust(
         : 0
 
   if (entries.length === 0) {
+    if (customer.balance <= 0) {
+      return {
+        score: 0,
+        tier: 'Moderate',
+        utilization,
+        reason: 'No credit or purchase history yet',
+        suggestion: null,
+      }
+    }
+    const utilScore = utilization >= 0.9 ? 35 : utilization >= 0.7 ? 55 : 70
+    const utilTier: TrustTier = utilScore >= 75 ? 'Reliable' : utilScore >= 45 ? 'Moderate' : 'High Risk'
     return {
-      score: 65,
-      tier: 'Moderate',
+      score: utilScore,
+      tier: utilTier,
       utilization,
-      reason: 'New customer · no payment history yet',
+      reason: `Existing balance · ${Math.round(utilization * 100)}% limit used`,
       suggestion: null,
     }
   }

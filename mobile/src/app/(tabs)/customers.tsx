@@ -1,66 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import QuickBillModal from '@/components/QuickBillModal'
 import ReminderDraftModal from '@/components/ReminderDraftModal'
-import {
-  AmountText,
-  EmptyState,
-  GroupedRow,
-  GroupedSection,
-  IosButton,
-  ScreenHeader,
-  SegmentedControl,
-  Sheet,
-  StatusPill,
-} from '@/components/ios'
-import { Palette, Radius, Type } from '@/constants/theme'
-import { recordCashPayment, upsertCustomer } from '@/db/mutations'
+import { EmptyState, IosButton, Sheet, StatusPill } from '@/components/ios'
+import { upsertCustomer } from '@/db/mutations'
 import { getAllLedgerHistory, getCustomerDetail, getCustomers, useDbTick } from '@/db/queries'
 import { getAppMeta } from '@/db/sqlite'
-import {
-  addDaysStr,
-  getAllReminderRules,
-  getFirstOfNextMonthStr,
-  getLocalTodayStr,
-  getNextSundayStr,
-  getSuggestedReminders,
-  saveReminderRules,
-  type CustomerReminderRule,
-  type ReminderFrequency,
-  type SuggestedReminder,
-} from '@/features/reminders/reminderRules'
-import { evaluateCustomerTrust } from '@/features/credit/trustAdvisor'
+import { buildCustomerSegments, type EnrichedCustomer } from '@/features/credit/customerSegments'
+import { getMerchantUpiConfig } from '@/features/payments/upiConfig'
+import { getAllReminderRules, type CustomerReminderRule } from '@/features/reminders/reminderRules'
 import { localizePersonName } from '@/i18n/hindiLocalizer'
 import { localizePersonNameKn } from '@/i18n/kannadaLocalizer'
 import { useTranslation } from '@/i18n/LanguageContext'
-import { formatINR, maskPhone } from '@/lib/format'
+import { formatINR } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
+
+type CustomerTab = 'all' | 'reminders' | 'risk'
+type AllFilter = 'ALL' | 'HAS_DUE' | 'RELIABLE' | 'MODERATE' | 'HIGH_RISK' | 'SETTLED'
 
 export default function CustomersScreen() {
   const { t, displayName } = useTranslation()
   const router = useRouter()
   const tick = useDbTick()
+
+  const [tab, setTab] = useState<CustomerTab>('all')
+  const [filter, setFilter] = useState<AllFilter>('ALL')
   const [search, setSearch] = useState('')
   const [maskPii, setMaskPii] = useState(false)
+  const [activeUpiId, setActiveUpiId] = useState('')
   const [customers, setCustomers] = useState<Customer[]>([])
-  const [entriesByCustomer, setEntriesByCustomer] = useState<Map<string, LedgerEntry[]>>(
-    () => new Map(),
-  )
+  const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [rulesMap, setRulesMap] = useState<Record<string, CustomerReminderRule>>({})
-  const [suggested, setSuggested] = useState<SuggestedReminder[]>([])
-  const [section, setSection] = useState<'customers' | 'reminders'>('customers')
 
   const [draftOpen, setDraftOpen] = useState(false)
   const [draftCustomer, setDraftCustomer] = useState<Customer | null>(null)
   const [draftSales, setDraftSales] = useState<LedgerEntry[]>([])
   const [draftRule, setDraftRule] = useState<CustomerReminderRule | null>(null)
 
-  const [bulkOpen, setBulkOpen] = useState(false)
-  const [bulkFilter, setBulkFilter] = useState<'WITH_BALANCE' | 'UNSCHEDULED'>('WITH_BALANCE')
-  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
-  const [bulkFreq, setBulkFreq] = useState<ReminderFrequency>('WEEKLY')
-  const [bulkDate, setBulkDate] = useState(() => getLocalTodayStr())
-  const [bulkMinTrigger, setBulkMinTrigger] = useState('')
+  const [cashOpen, setCashOpen] = useState(false)
+  const [cashCustomerId, setCashCustomerId] = useState('')
 
   const [addOpen, setAddOpen] = useState(false)
   const [name, setName] = useState('')
@@ -74,32 +53,59 @@ export default function CustomersScreen() {
       getAppMeta<boolean>('maskPii'),
       getAllReminderRules(),
       getAllLedgerHistory(),
-    ]).then(([list, mask, rules, ledger]) => {
-      const q = search.trim().toLowerCase()
-      const filteredList = q
-        ? list.filter(
-            (c) =>
-              c.name.toLowerCase().includes(q) ||
-              localizePersonNameKn(c.name).toLowerCase().includes(q) ||
-              localizePersonName(c.name, 'hi').toLowerCase().includes(q) ||
-              c.phone.includes(q),
-          )
-        : list
-      const grouped = new Map<string, LedgerEntry[]>()
-      for (const entry of ledger) {
-        const arr = grouped.get(entry.customerId) ?? []
-        arr.push(entry)
-        grouped.set(entry.customerId, arr)
-      }
-      setEntriesByCustomer(grouped)
-      setCustomers(filteredList)
+      getMerchantUpiConfig(),
+    ]).then(([list, mask, rules, entries, upiCfg]) => {
+      setCustomers(list)
       setMaskPii(mask === true)
       setRulesMap(rules)
-      setSuggested(getSuggestedReminders(filteredList, rules, getLocalTodayStr(), ledger))
+      setLedger(entries)
+      setActiveUpiId(upiCfg.upiId)
     })
-  }, [search, tick])
+  }, [tick])
 
-  const openDraftForCustomer = async (customer: Customer) => {
+  const segments = useMemo(
+    () => buildCustomerSegments(customers, ledger, rulesMap),
+    [customers, ledger, rulesMap],
+  )
+
+  const totalReceivable = useMemo(
+    () => customers.reduce((sum, c) => sum + Math.max(0, c.balance), 0),
+    [customers],
+  )
+
+  const urgentReminderCount = useMemo(
+    () => segments.reminderCustomers.filter((item) => item.isOverdue || item.isDueToday).length,
+    [segments.reminderCustomers],
+  )
+
+  const filteredAll = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return segments.allCustomers.filter((item) => {
+      const c = item.customer
+      if (q) {
+        const matches =
+          c.name.toLowerCase().includes(q) ||
+          localizePersonNameKn(c.name).toLowerCase().includes(q) ||
+          localizePersonName(c.name, 'hi').toLowerCase().includes(q) ||
+          c.phone.includes(q)
+        if (!matches) return false
+      }
+      if (filter === 'HAS_DUE') return c.balance > 0
+      if (filter === 'SETTLED') return c.balance <= 0
+      if (filter === 'RELIABLE') {
+        return (item.entryCount > 0 || c.balance > 0) && item.trust.tier === 'Reliable'
+      }
+      if (filter === 'MODERATE') {
+        return (item.entryCount > 0 || c.balance > 0) && item.trust.tier === 'Moderate'
+      }
+      if (filter === 'HIGH_RISK') {
+        return (item.entryCount > 0 || c.balance > 0) && item.trust.tier === 'High Risk'
+      }
+      return true
+    })
+  }, [segments.allCustomers, search, filter])
+
+  const openDraft = async (customer: Customer) => {
     const detail = await getCustomerDetail(customer.id)
     setDraftCustomer(customer)
     setDraftSales(detail.entries)
@@ -107,39 +113,21 @@ export default function CustomersScreen() {
     setDraftOpen(true)
   }
 
-  const bulkCandidates = customers.filter((c) => {
-    if (c.balance <= 0) return false
-    if (bulkFilter === 'UNSCHEDULED') return !rulesMap[c.id]
-    return true
-  })
-
-  const handleSaveBulk = async () => {
-    const ids = Object.keys(selectedIds).filter((id) => selectedIds[id])
-    if (ids.length === 0) return
-    const dateVal = /^\d{4}-\d{2}-\d{2}$/.test(bulkDate.trim())
-      ? bulkDate.trim()
-      : getLocalTodayStr()
-    const parsedDate = new Date(`${dateVal}T00:00:00`)
-    const triggerVal = bulkMinTrigger.trim() ? Number(bulkMinTrigger) : null
-    const nowIso = new Date().toISOString()
-
-    const rules: CustomerReminderRule[] = ids.map((customerId) => ({
-      customerId,
-      frequency: bulkFreq,
-      nextDueDate: dateVal,
-      dayOfWeek: bulkFreq === 'WEEKLY' ? parsedDate.getDay() : undefined,
-      dayOfMonth: bulkFreq === 'MONTHLY' ? Math.min(28, parsedDate.getDate()) : undefined,
-      minBalanceTrigger:
-        triggerVal !== null && !Number.isNaN(triggerVal) ? triggerVal : null,
-      updatedAt: nowIso,
-    }))
-
-    await saveReminderRules(rules)
-    setSelectedIds({})
-    setBulkOpen(false)
+  const openCash = (customerId: string) => {
+    setCashCustomerId(customerId)
+    setCashOpen(true)
   }
 
-  const handleSave = async () => {
+  const handleFreezeLimit = async (customer: Customer) => {
+    await upsertCustomer({
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      creditLimit: Math.max(0, customer.balance),
+    })
+  }
+
+  const handleSaveCustomer = async () => {
     if (!name.trim()) {
       setError('Enter a customer name.')
       return
@@ -160,397 +148,299 @@ export default function CustomersScreen() {
     setAddOpen(false)
   }
 
+  const renderTrustPill = (item: EnrichedCustomer) => {
+    if (item.entryCount === 0 && item.customer.balance <= 0) {
+      return <StatusPill label={t('customers.newBadge')} tone="online" />
+    }
+    if (item.trust.tier === 'Reliable') {
+      return <StatusPill label={t('trust.reliable')} tone="received" />
+    }
+    if (item.trust.tier === 'High Risk') {
+      return <StatusPill label={t('trust.highRisk')} tone="danger" />
+    }
+    return <StatusPill label={t('trust.moderate')} tone="lowStock" />
+  }
+
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.body}>
-        <ScreenHeader
-          title={t('customers.title')}
-          trailing={
-            <IosButton label={t('customers.add')} onPress={() => setAddOpen(true)} compact />
-          }
-        />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>{t('customers.title')}</Text>
+            <Text style={styles.subtitle}>
+              {customers.length} • {t('customers.receivable')}: {formatINR(totalReceivable)}
+            </Text>
+          </View>
+          <Pressable onPress={() => setAddOpen(true)} style={styles.addBtn}>
+            <Text style={styles.addBtnText}>+ {t('customers.addCustomer')}</Text>
+          </Pressable>
+        </View>
 
-        <SegmentedControl
-          value={section}
-          onChange={setSection}
-          options={[
-            { value: 'customers', label: t('customers.tabCustomers', { count: customers.length }) },
-            { value: 'reminders', label: t('customers.tabReminders', { count: suggested.length }) },
-          ]}
-        />
+        <View style={styles.tabBar}>
+          <Pressable
+            onPress={() => setTab('all')}
+            style={[styles.tabBtn, tab === 'all' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabText, tab === 'all' && styles.tabTextActive]}>
+              {t('customers.allKhata')} ({segments.allCustomers.length})
+            </Text>
+          </Pressable>
 
-        {section === 'reminders' ? (
+          <Pressable
+            onPress={() => setTab('reminders')}
+            style={[styles.tabBtn, tab === 'reminders' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabText, tab === 'reminders' && styles.tabTextActive]}>
+              {t('customers.tabReminders', { count: segments.reminderCustomers.length })}
+            </Text>
+            {urgentReminderCount > 0 && (
+              <View style={styles.warnBadge}>
+                <Text style={styles.badgeText}>{urgentReminderCount}</Text>
+              </View>
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={() => setTab('risk')}
+            style={[styles.tabBtn, tab === 'risk' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabText, tab === 'risk' && styles.tabTextActive]}>
+              {t('customers.highRiskTab')} ({segments.highRiskCustomers.length})
+            </Text>
+            {segments.highRiskCustomers.length > 0 && (
+              <View style={styles.dangerBadge}>
+                <Text style={styles.badgeText}>{segments.highRiskCustomers.length}</Text>
+              </View>
+            )}
+          </Pressable>
+        </View>
+
+        {tab === 'all' && (
           <>
-            <IosButton
-              label={t('customers.bulkSchedule')}
-              onPress={() => {
-                setBulkDate(getLocalTodayStr())
-                setSelectedIds({})
-                setBulkOpen(true)
-              }}
-              variant="secondary"
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder={t('customers.searchPlaceholder')}
+              placeholderTextColor="#78756E"
+              style={styles.searchInput}
             />
 
-            {suggested.length === 0 ? (
-              <GroupedSection>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}
+            >
+              {(
+                [
+                  ['ALL', t('customers.filterAll')],
+                  ['HAS_DUE', t('customers.filterHasDue')],
+                  ['RELIABLE', t('trust.reliable')],
+                  ['MODERATE', t('trust.moderate')],
+                  ['HIGH_RISK', t('trust.highRisk')],
+                  ['SETTLED', t('customers.filterSettled')],
+                ] as const
+              ).map(([key, label]) => {
+                const active = filter === key
+                return (
+                  <Pressable
+                    key={key}
+                    onPress={() => setFilter(key)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+
+            {filteredAll.length === 0 ? (
+              <View style={styles.card}>
+                <EmptyState
+                  title={t('customers.emptyTitle')}
+                  description={t('customers.emptyDesc')}
+                />
+              </View>
+            ) : (
+              filteredAll.map((item) => {
+                const c = item.customer
+                return (
+                  <View key={c.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.nameBlock}>
+                        <Text style={styles.customerName} numberOfLines={1}>
+                          {displayName(c.name)}
+                        </Text>
+                        {renderTrustPill(item)}
+                      </View>
+                      <Text style={[styles.dueAmt, c.balance <= 0 && styles.settledAmt]}>
+                        {c.balance > 0 ? formatINR(c.balance) : t('customers.settled')}
+                      </Text>
+                    </View>
+
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        onPress={() => void openDraft(c)}
+                        style={styles.actionBtn}
+                      >
+                        <Text style={styles.actionBtnText}>{t('customers.remind')}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => openCash(c.id)}
+                        style={styles.actionBtn}
+                      >
+                        <Text style={styles.actionBtnText}>{t('customers.addCash')}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => router.push(`/customer/${c.id}` as never)}
+                        style={styles.primaryActionBtn}
+                      >
+                        <Text style={styles.primaryActionText}>{t('customers.openKhata')}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )
+              })
+            )}
+          </>
+        )}
+
+        {tab === 'reminders' && (
+          <>
+            <View style={styles.upiStrip}>
+              <Text style={styles.upiStripText} numberOfLines={1}>
+                {t('customers.payingTo', { upi: activeUpiId || 'ganeshkirana@upi' })}
+              </Text>
+              <Pressable onPress={() => router.push('/(tabs)/settings' as never)}>
+                <Text style={styles.upiLinkText}>{t('settings.title')}</Text>
+              </Pressable>
+            </View>
+
+            {segments.reminderCustomers.length === 0 ? (
+              <View style={styles.card}>
                 <EmptyState
                   title={t('customers.noRemindersTitle')}
                   description={t('customers.noRemindersDesc')}
                 />
-              </GroupedSection>
-            ) : (
-              <View style={styles.suggestedCard}>
-                <View style={styles.suggestedHeader}>
-                  <Text style={styles.suggestedTitle}>
-                    {t('customers.dueSuggested', { count: suggested.length })}
-                  </Text>
-                </View>
-
-                {suggested.map((item, idx) => {
-                  const badgeLabel =
-                    item.status === 'OVERDUE'
-                      ? t('reminder.overdue')
-                      : item.status === 'DUE_TODAY'
-                        ? t('reminder.dueToday')
-                        : item.status === 'UPCOMING'
-                          ? t('reminder.upcoming', { days: item.daysUntilDue ?? 1 })
-                          : item.status === 'THRESHOLD'
-                            ? t('reminder.threshold')
-                            : t('reminder.suggested')
-                  return (
-                    <View
-                      key={item.customer.id}
-                      style={[styles.suggestedRow, idx > 0 && styles.rowBorder]}
-                    >
-                      <View style={styles.suggestedInfo}>
-                        <Text style={styles.name}>{displayName(item.customer.name)}</Text>
-                        <View style={styles.badgeLine}>
-                          <StatusPill
-                            label={badgeLabel}
-                            tone={
-                              item.status === 'OVERDUE' || item.status === 'DUE_TODAY'
-                                ? 'danger'
-                                : 'lowStock'
-                            }
-                          />
-                          {item.rule && (
-                            <StatusPill
-                              label={
-                                item.rule.frequency === 'ONCE'
-                                  ? t('customers.once')
-                                  : item.rule.frequency === 'WEEKLY'
-                                    ? t('customers.weekly')
-                                    : t('customers.monthly')
-                              }
-                              tone="online"
-                            />
-                          )}
-                          <Text style={styles.pendingAmt}>
-                            {formatINR(item.customer.balance)}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <Pressable
-                          onPress={() =>
-                            void recordCashPayment({
-                              customerId: item.customer.id,
-                              amount: item.customer.balance,
-                              note: 'UPI / Cash settled',
-                            })
-                          }
-                          style={styles.markPaidBtn}
-                        >
-                          <Text style={styles.markPaidText}>Mark Paid</Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => void openDraftForCustomer(item.customer)}
-                          style={styles.draftBtn}
-                        >
-                          <Text style={styles.draftBtnText}>{t('customers.draftAndSend')}</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  )
-                })}
               </View>
-            )}
-          </>
-        ) : (
-          <>
-            <TextInput
-              placeholder={t('customers.searchPlaceholder')}
-              placeholderTextColor={Palette.textSecondary}
-              value={search}
-              onChangeText={setSearch}
-              style={styles.searchInput}
-            />
-
-            <GroupedSection>
-          {customers.length === 0 ? (
-            <EmptyState
-              title={t('customers.emptyTitle')}
-              description={t('customers.emptyDesc')}
-              actionLabel={t('customers.addCustomer')}
-              onAction={() => setAddOpen(true)}
-            />
-          ) : (
-            customers.map((c, index) => {
-              const ratio =
-                c.creditLimit > 0 ? Math.min(1, Math.max(0, c.balance / c.creditLimit)) : 0
-              const overLimit = c.creditLimit > 0 && c.balance >= c.creditLimit
-              const trust = evaluateCustomerTrust(c, entriesByCustomer.get(c.id) ?? [])
-              const trustColor =
-                trust.tier === 'Reliable'
-                  ? '#15803D'
-                  : trust.tier === 'Moderate'
-                    ? '#B45309'
-                    : '#B91C1C'
-
-              return (
-                <GroupedRow
-                  key={c.id}
-                  showSeparator={index > 0}
-                  onPress={() =>
-                    router.push({ pathname: '/customer/[id]', params: { id: c.id } })
-                  }
-                >
-                  <View style={styles.rowBody}>
-                    <View style={styles.topRow}>
-                      <View style={styles.infoCol}>
-                        <View style={styles.nameTrustRow}>
-                          <Text style={styles.name}>{displayName(c.name)}</Text>
-                          <View style={[styles.trustPill, { borderColor: trustColor }]}>
-                            <Text style={[styles.trustText, { color: trustColor }]}>
-                              {trust.score} · {trust.tier === 'Reliable' ? t('trust.reliable') : trust.tier === 'Moderate' ? t('trust.moderate') : t('trust.highRisk')}
-                            </Text>
-                            {trust.suggestion && (
-                              <View
-                                style={[styles.adviceDot, { backgroundColor: trustColor }]}
-                              />
-                            )}
-                          </View>
-                        </View>
-                        <Text style={styles.phone}>{maskPhone(c.phone, maskPii)}</Text>
-                      </View>
-                      <View style={styles.amountCol}>
-                        <AmountText
-                          value={c.balance}
-                          tone={overLimit ? 'danger' : 'default'}
-                        />
-                        <Text style={styles.limitText}>
-                          {t('customers.limitLabel', { amount: Math.round(c.creditLimit) })}
+            ) : (
+              segments.reminderCustomers.map((item) => {
+                const c = item.customer
+                const rule = item.reminderRule
+                const statusLabel = item.isOverdue
+                  ? t('reminder.overdue')
+                  : item.isDueToday
+                    ? t('reminder.dueToday')
+                    : rule
+                      ? `${rule.nextDueDate} • ${
+                          rule.frequency === 'ONCE'
+                            ? t('customers.once')
+                            : rule.frequency === 'WEEKLY'
+                              ? t('customers.weekly')
+                              : t('customers.monthly')
+                        }`
+                      : t('customers.unscheduled')
+                return (
+                  <View key={c.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.nameBlock}>
+                        <Text style={styles.customerName} numberOfLines={1}>
+                          {displayName(c.name)}
                         </Text>
+                        <StatusPill
+                          label={statusLabel}
+                          tone={item.isOverdue || item.isDueToday ? 'danger' : rule ? 'online' : 'lowStock'}
+                        />
                       </View>
+                      <Text style={styles.dueAmt}>{formatINR(c.balance)}</Text>
                     </View>
 
-                    <View style={styles.barRow}>
-                      <View style={styles.barTrack}>
-                        <View
-                          style={[
-                            styles.barFill,
-                            {
-                              width: `${Math.round(ratio * 100)}%`,
-                              backgroundColor: overLimit
-                                ? Palette.danger
-                                : ratio >= 0.8
-                                  ? Palette.lowStock
-                                  : Palette.tint,
-                            },
-                          ]}
-                        />
-                      </View>
-                      {c.syncStatus !== 'synced' && (
-                        <StatusPill
-                          label={c.syncStatus === 'conflict' ? t('customers.conflict') : t('customers.pending')}
-                          tone={c.syncStatus === 'conflict' ? 'danger' : 'pending'}
-                        />
-                      )}
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        onPress={() => void openDraft(c)}
+                        style={styles.terracottaBtn}
+                      >
+                        <Text style={styles.terracottaBtnText}>{t('customers.sendReminder')}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => router.push(`/customer/${c.id}` as never)}
+                        style={styles.actionBtn}
+                      >
+                        <Text style={styles.actionBtnText}>{t('customers.setSchedule')}</Text>
+                      </Pressable>
                     </View>
                   </View>
-                </GroupedRow>
-              )
-            })
-          )}
-            </GroupedSection>
+                )
+              })
+            )}
+          </>
+        )}
+
+        {tab === 'risk' && (
+          <>
+            {segments.highRiskCustomers.length === 0 ? (
+              <View style={styles.card}>
+                <EmptyState
+                  title={t('customers.noHighRisk')}
+                  description={t('customers.noRemindersDesc')}
+                />
+              </View>
+            ) : (
+              segments.highRiskCustomers.map((item) => {
+                const c = item.customer
+                const barPct = Math.min(100, Math.max(0, item.utilizationPct))
+                return (
+                  <View key={c.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.nameBlock}>
+                        <Text style={styles.customerName} numberOfLines={1}>
+                          {displayName(c.name)}
+                        </Text>
+                        {item.flagReason && <StatusPill label={item.flagReason} tone="danger" />}
+                      </View>
+                      <Text style={[styles.dueAmt, styles.dangerAmt]}>{formatINR(c.balance)}</Text>
+                    </View>
+
+                    <View style={styles.limitBlock}>
+                      <View style={styles.limitRow}>
+                        <Text style={styles.limitMeta}>
+                          {t('customers.limitLabel', { amount: formatINR(c.creditLimit) })}
+                        </Text>
+                        <Text style={styles.limitMeta}>{item.utilizationPct}%</Text>
+                      </View>
+                      <View style={styles.barTrack}>
+                        <View style={[styles.barFill, { width: `${barPct}%` }]} />
+                      </View>
+                    </View>
+
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        onPress={() => void handleFreezeLimit(c)}
+                        style={styles.actionBtn}
+                      >
+                        <Text style={styles.actionBtnText}>{t('customers.freezeLimit')}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void openDraft(c)}
+                        style={styles.terracottaBtn}
+                      >
+                        <Text style={styles.terracottaBtnText}>{t('customers.urgentRemind')}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => openCash(c.id)}
+                        style={styles.actionBtn}
+                      >
+                        <Text style={styles.actionBtnText}>{t('customers.addCash')}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )
+              })
+            )}
           </>
         )}
       </ScrollView>
-
-      <Sheet visible={addOpen} title={t('customers.addCustomer')} onClose={() => setAddOpen(false)}>
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          <GroupedSection header="Details">
-            <View style={styles.inputRow}>
-              <Text style={styles.inputLabel}>{t('customers.name')}</Text>
-              <TextInput
-                placeholder="e.g. Ramesh Kumar"
-                placeholderTextColor="#A1A1AA"
-                value={name}
-                onChangeText={setName}
-                style={styles.inputField}
-              />
-            </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>{t('customers.phone')}</Text>
-              <TextInput
-                placeholder="10-digit (6-9...)"
-                placeholderTextColor="#A1A1AA"
-                keyboardType="phone-pad"
-                maxLength={10}
-                value={phone}
-                onChangeText={(val) => setPhone(val.replace(/\D/g, '').slice(0, 10))}
-                style={styles.inputField}
-              />
-            </View>
-            <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>{t('customers.creditLimit')}</Text>
-              <TextInput
-                placeholder="e.g. 5000"
-                placeholderTextColor="#A1A1AA"
-                keyboardType="numeric"
-                value={creditLimit}
-                onChangeText={setCreditLimit}
-                style={styles.inputField}
-              />
-            </View>
-          </GroupedSection>
-
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <IosButton label={t('customers.saveCustomer')} onPress={() => void handleSave()} />
-        </ScrollView>
-      </Sheet>
-
-      <Sheet visible={bulkOpen} title={t('customers.bulkTitle')} onClose={() => setBulkOpen(false)}>
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          <Text style={styles.bulkLabel}>{t('customers.frequency')}</Text>
-          <View style={styles.freqRow}>
-            {(['ONCE', 'WEEKLY', 'MONTHLY'] as ReminderFrequency[]).map((f) => {
-              const active = bulkFreq === f
-              return (
-                <Pressable
-                  key={f}
-                  onPress={() => setBulkFreq(f)}
-                  style={[styles.freqBtn, active && styles.freqBtnActive]}
-                >
-                  <Text style={[styles.freqText, active && styles.freqTextActive]}>
-                    {f === 'ONCE' ? t('customers.once') : f === 'WEEKLY' ? t('customers.weekly') : t('customers.monthly')}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
-
-          <Text style={styles.bulkLabel}>{t('customers.nextDueDate')}</Text>
-          <View style={styles.freqRow}>
-            <Pressable onPress={() => setBulkDate(getLocalTodayStr())} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>{t('customers.today')}</Text>
-            </Pressable>
-            <Pressable onPress={() => setBulkDate(addDaysStr(3))} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>{t('customers.plus3Days')}</Text>
-            </Pressable>
-            <Pressable onPress={() => setBulkDate(getNextSundayStr())} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>{t('customers.nextSun')}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setBulkDate(getFirstOfNextMonthStr())}
-              style={styles.presetChip}
-            >
-              <Text style={styles.presetChipText}>{t('customers.firstMonth')}</Text>
-            </Pressable>
-          </View>
-
-          <TextInput
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor="#A1A1AA"
-            value={bulkDate}
-            onChangeText={setBulkDate}
-            style={styles.bulkInput}
-          />
-
-          <TextInput
-            placeholder="Min pending ₹ trigger (optional)"
-            placeholderTextColor="#A1A1AA"
-            keyboardType="numeric"
-            value={bulkMinTrigger}
-            onChangeText={setBulkMinTrigger}
-            style={styles.bulkInput}
-          />
-
-          <View style={styles.bulkFilterRow}>
-            <Pressable
-              onPress={() => setBulkFilter('WITH_BALANCE')}
-              style={[
-                styles.presetChip,
-                bulkFilter === 'WITH_BALANCE' && styles.freqBtnActive,
-              ]}
-            >
-                <Text
-                style={[
-                  styles.presetChipText,
-                  bulkFilter === 'WITH_BALANCE' && styles.freqTextActive,
-                ]}
-              >
-                {t('customers.allWithBalance')}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setBulkFilter('UNSCHEDULED')}
-              style={[
-                styles.presetChip,
-                bulkFilter === 'UNSCHEDULED' && styles.freqBtnActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.presetChipText,
-                  bulkFilter === 'UNSCHEDULED' && styles.freqTextActive,
-                ]}
-              >
-                {t('customers.unscheduled')}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                const next: Record<string, boolean> = {}
-                for (const c of bulkCandidates) next[c.id] = true
-                setSelectedIds(next)
-              }}
-              style={styles.presetChip}
-            >
-              <Text style={styles.presetChipText}>{t('customers.selectAll')}</Text>
-            </Pressable>
-          </View>
-
-          <GroupedSection>
-            {bulkCandidates.map((c, idx) => {
-              const checked = Boolean(selectedIds[c.id])
-              return (
-                <GroupedRow
-                  key={c.id}
-                  showSeparator={idx > 0}
-                  onPress={() =>
-                    setSelectedIds((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
-                  }
-                >
-                  <View style={styles.checkRow}>
-                    <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                      {checked && <Text style={styles.checkMark}>✓</Text>}
-                    </View>
-                    <Text style={styles.name}>{displayName(c.name)}</Text>
-                  </View>
-                  <AmountText value={c.balance} />
-                </GroupedRow>
-              )
-            })}
-          </GroupedSection>
-
-          <IosButton
-            label={t('customers.saveSchedule', { count: Object.values(selectedIds).filter(Boolean).length })}
-            onPress={() => void handleSaveBulk()}
-          />
-        </ScrollView>
-      </Sheet>
 
       <ReminderDraftModal
         visible={draftOpen}
@@ -560,300 +450,242 @@ export default function CustomersScreen() {
         rule={draftRule}
         maskPii={maskPii}
       />
+
+      <QuickBillModal
+        visible={cashOpen}
+        onClose={() => setCashOpen(false)}
+        defaultCustomerId={cashCustomerId}
+        defaultMode="CASH_PAYMENT"
+      />
+
+      <Sheet visible={addOpen} onClose={() => setAddOpen(false)} title={t('customers.addCustomer')}>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>{t('customers.name')}</Text>
+          <TextInput
+            placeholder="Ramesh Kumar"
+            placeholderTextColor="#78756E"
+            value={name}
+            onChangeText={setName}
+            style={styles.input}
+          />
+        </View>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>{t('customers.phone')}</Text>
+          <TextInput
+            keyboardType="phone-pad"
+            maxLength={10}
+            placeholder="9876543210"
+            placeholderTextColor="#78756E"
+            value={phone}
+            onChangeText={setPhone}
+            style={styles.input}
+          />
+        </View>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>{t('customers.creditLimit')}</Text>
+          <TextInput
+            keyboardType="number-pad"
+            placeholder="5000"
+            placeholderTextColor="#78756E"
+            value={creditLimit}
+            onChangeText={setCreditLimit}
+            style={styles.input}
+          />
+        </View>
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        <IosButton label={t('customers.saveCustomer')} onPress={() => void handleSaveCustomer()} />
+      </Sheet>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Palette.background,
-  },
-  body: {
-    paddingHorizontal: 16,
-    paddingBottom: 32,
-    gap: 14,
-  },
-  searchInput: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radius.md,
-    ...Type.body,
-    color: Palette.text,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 8,
-  },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-  },
-  infoCol: {
-    flex: 1,
-    gap: 2,
-  },
-  name: {
-    ...Type.body,
-    fontWeight: '500',
-    color: Palette.text,
-  },
-  nameTrustRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  trustPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  trustText: {
-    fontSize: 10,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  adviceDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  phone: {
-    ...Type.footnote,
-    color: Palette.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  amountCol: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  limitText: {
-    ...Type.caption,
-    color: Palette.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  barRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  barTrack: {
-    flex: 1,
-    height: 4,
-    borderRadius: Radius.pill,
-    backgroundColor: Palette.surfaceSecondary,
-    overflow: 'hidden',
-  },
-  barFill: {
-    height: 4,
-    borderRadius: Radius.pill,
-  },
-  headerBtns: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  suggestedCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DEDEE3',
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  suggestedHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: '#F5F5F7',
-    borderBottomWidth: 1,
-    borderColor: '#DEDEE3',
-  },
-  suggestedTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4A5A8A',
-    letterSpacing: 1,
-  },
-  suggestedToggle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4A5A8A',
-  },
-  suggestedRow: {
+  container: { flex: 1, backgroundColor: '#F5F5F7' },
+  body: { padding: 14, paddingBottom: 32, gap: 12 },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
     gap: 10,
   },
-  suggestedInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  badgeLine: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pendingAmt: {
+  title: { fontSize: 22, fontWeight: '800', color: '#1D1D1F' },
+  subtitle: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#4A5A8A',
+    fontWeight: '600',
+    color: '#62626A',
     fontVariant: ['tabular-nums'],
+    marginTop: 2,
   },
-  draftBtn: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: 6,
+  addBtn: {
+    minHeight: 42,
+    paddingHorizontal: 14,
+    borderRadius: 10,
     backgroundColor: '#4A5A8A',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  draftBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
+  addBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  tabBar: {
+    flexDirection: 'row',
+    gap: 6,
   },
-  markPaidBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 6,
+  tabBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#15803D',
-    backgroundColor: '#ECFDF5',
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 6,
+  },
+  tabBtnActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  tabText: { fontSize: 12, fontWeight: '700', color: '#1D1D1F', textAlign: 'center' },
+  tabTextActive: { color: '#FFFFFF' },
+  warnBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#4A5A8A',
+    paddingHorizontal: 4,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  markPaidText: { fontSize: 12, fontWeight: '700', color: '#15803D' },
-  bulkLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#62626A',
-    letterSpacing: 1,
+  dangerBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#B91C1C',
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  freqRow: {
+  badgeText: { fontSize: 10, fontWeight: '800', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  searchInput: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 10,
+    fontSize: 14,
+    color: '#1D1D1F',
+  },
+  chipRow: { gap: 6, paddingVertical: 2 },
+  filterChip: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterChipActive: { backgroundColor: '#4A5A8A', borderColor: '#4A5A8A' },
+  filterChipText: { fontSize: 12, fontWeight: '700', color: '#1D1D1F' },
+  filterChipTextActive: { color: '#FFFFFF' },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  },
+  cardTop: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
   },
-  freqBtn: {
+  nameBlock: { flex: 1, gap: 4, alignItems: 'flex-start' },
+  customerName: { fontSize: 15, fontWeight: '700', color: '#1D1D1F' },
+  dueAmt: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#1D1D1F',
+    fontVariant: ['tabular-nums'],
+  },
+  settledAmt: { color: '#15803D', fontSize: 13 },
+  dangerAmt: { color: '#B91C1C' },
+  actionRow: { flexDirection: 'row', gap: 6 },
+  actionBtn: {
     flex: 1,
     minHeight: 40,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#DEDEE3',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
+    backgroundColor: '#ECEEF5',
     justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
   },
-  freqBtnActive: {
+  actionBtnText: { fontSize: 12, fontWeight: '700', color: '#4A5A8A' },
+  primaryActionBtn: {
+    flex: 1.2,
+    minHeight: 40,
+    borderRadius: 8,
     backgroundColor: '#4A5A8A',
-    borderColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
   },
-  freqText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#4A5A8A',
+  primaryActionText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  terracottaBtn: {
+    flex: 1.1,
+    minHeight: 40,
+    borderRadius: 8,
+    backgroundColor: '#4A5A8A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
   },
-  freqTextActive: {
-    color: '#F5F5F7',
-  },
-  presetChip: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderRadius: 6,
+  terracottaBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  upiStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#DEDEE3',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  presetChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#4A5A8A',
+  upiStripText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D1D1F',
+    fontVariant: ['tabular-nums'],
   },
-  bulkInput: {
+  upiLinkText: { fontSize: 12, fontWeight: '700', color: '#4A5A8A' },
+  limitBlock: { gap: 4 },
+  limitRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  limitMeta: { fontSize: 11, fontWeight: '600', color: '#62626A', fontVariant: ['tabular-nums'] },
+  barTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#ECEEF5',
+    overflow: 'hidden',
+  },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: '#B91C1C' },
+  fieldGroup: { gap: 6 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#1D1D1F' },
+  input: {
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#DEDEE3',
     backgroundColor: '#FFFFFF',
-    fontSize: 13,
-    color: '#4A5A8A',
+    fontSize: 14,
+    color: '#1D1D1F',
   },
-  bulkFilterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  checkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: '#DEDEE3',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxChecked: {
-    backgroundColor: '#4A5A8A',
-    borderColor: '#4A5A8A',
-  },
-  checkMark: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  sheetBody: {
-    padding: 16,
-    gap: 16,
-  },
-  inputRow: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  rowBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
-  },
-  inputLabel: {
-    width: 96,
-    ...Type.body,
-    color: Palette.text,
-  },
-  inputField: {
-    flex: 1,
-    ...Type.body,
-    color: Palette.text,
-    textAlign: 'right',
-    minHeight: 44,
-  },
-  errorText: {
-    ...Type.footnote,
-    color: Palette.danger,
-    paddingHorizontal: 4,
-  },
+  errorText: { fontSize: 12, fontWeight: '700', color: '#B91C1C' },
 })
