@@ -177,15 +177,7 @@ export default function VoiceVerifyCard({
             </Text>
           </Pressable>
         ) : (
-          <View style={styles.unavailableBanner}>
-            <Text style={styles.noticeText}>
-              {isKn
-                ? 'APK ರೀಬಿಲ್ಡ್ ನಂತರ ನೇಟಿವ್ ಮೈಕ್ ಸಿಗುತ್ತದೆ — ಕೀಬೋರ್ಡ್ ಮೈಕ್ ಬಳಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.'
-                : isHi
-                  ? 'नेटिव माइक APK रीबिल्ड के बाद चालू होगा — कीबोर्ड माइक से बोलें या टाइप करें।'
-                  : 'Native mic activates after APK rebuild — tap below to use keyboard voice or type.'}
-            </Text>
-          </View>
+          <View style={{ flex: 1 }} />
         )}
         <View style={styles.langToggle}>
           {(['en', 'kn', 'hi'] as const).map((code) => {
@@ -443,15 +435,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   micBtnActive: { backgroundColor: '#D9480F' },
-  unavailableBanner: {
-    flex: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
   langToggle: {
     flexDirection: 'row',
     borderRadius: 8,

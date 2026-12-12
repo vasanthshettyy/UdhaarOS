@@ -15,7 +15,6 @@ import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTranslation } from '../i18n/LanguageContext'
 import VoiceVerifyCard from './VoiceVerifyCard'
-import { speakText, stopSpeaking } from '../features/voice/ttsSpeaker'
 import {
   getAssistantSuggestions,
   queryOfflineStore,
@@ -79,27 +78,9 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [speakingId, setSpeakingId] = useState<string | null>(null)
 
   const handleClose = () => {
-    stopSpeaking()
-    setSpeakingId(null)
     onClose()
-  }
-
-  const handleToggleSpeak = (reply: AssistantReply) => {
-    if (speakingId === reply.id) {
-      stopSpeaking()
-      setSpeakingId(null)
-      return
-    }
-    const factsText = reply.facts
-      .slice(0, 4)
-      .map((f) => `${f.label} ${f.value}`)
-      .join('. ')
-    const text = [reply.title, reply.summary, factsText].filter(Boolean).join('. ')
-    setSpeakingId(reply.id)
-    speakText(text, lang, () => setSpeakingId((cur) => (cur === reply.id ? null : cur)))
   }
 
   useEffect(() => {
@@ -218,40 +199,7 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
                   <Ionicons name="sparkles" size={12} color="#4A5A8A" />
                 </View>
                 <View style={styles.botBubble}>
-                  <View style={styles.cardHeaderRow}>
-                    <Text style={[styles.cardTitle, { flex: 1 }]}>{item.reply.title}</Text>
-                    <Pressable
-                      onPress={() => handleToggleSpeak(item.reply)}
-                      style={[
-                        styles.listenBtn,
-                        speakingId === item.reply.id && styles.listenBtnActive,
-                      ]}
-                    >
-                      <Ionicons
-                        name={speakingId === item.reply.id ? 'stop' : 'volume-medium-outline'}
-                        size={13}
-                        color={speakingId === item.reply.id ? '#FFFFFF' : '#141413'}
-                      />
-                      <Text
-                        style={[
-                          styles.listenBtnText,
-                          speakingId === item.reply.id && styles.listenBtnTextActive,
-                        ]}
-                      >
-                        {speakingId === item.reply.id
-                          ? isKn
-                            ? 'ನಿಲ್ಲಿಸಿ'
-                            : isHi
-                              ? 'रोकें'
-                              : 'Stop'
-                          : isKn
-                            ? 'ಕೇಳಿ'
-                            : isHi
-                              ? 'सुनें'
-                              : 'Listen'}
-                      </Text>
-                    </Pressable>
-                  </View>
+                  <Text style={styles.cardTitle}>{item.reply.title}</Text>
                   <Text style={styles.cardSummary}>{item.reply.summary}</Text>
 
                   <View style={styles.factsTable}>
@@ -453,21 +401,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   botSender: { fontSize: 11, fontWeight: '700', color: '#4A5A8A', letterSpacing: 0.3 },
-  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  listenBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    backgroundColor: '#F7F6F2',
-  },
-  listenBtnActive: { backgroundColor: '#D9480F', borderColor: '#D9480F' },
-  listenBtnText: { fontSize: 11, fontWeight: '700', color: '#141413' },
-  listenBtnTextActive: { color: '#FFFFFF' },
   cardTitle: { fontSize: 14, fontWeight: '700', color: '#141413' },
   cardSummary: { fontSize: 12, color: '#57544E', lineHeight: 18 },
   factsTable: {
