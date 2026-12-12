@@ -15,10 +15,13 @@ import { recordCashPayment, recordCreditSale } from '../db/mutations'
 import { getCustomers, getProducts, useDbTick, type ProductWithUsage } from '../db/queries'
 import { roundMoney } from '../db/sqlite'
 import { formatINR } from '../lib/format'
+import type { ParsedVoiceResult } from '../features/voice/englishVoiceEngine'
+import { speakText, stopSpeaking } from '../features/voice/ttsSpeaker'
 import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
 import { useTranslation } from '../i18n/LanguageContext'
 import type { Customer } from '../types/contract'
+import VoiceVerifyCard from './VoiceVerifyCard'
 
 interface QuickBillModalProps {
   visible: boolean
@@ -33,7 +36,7 @@ export default function QuickBillModal({
   defaultCustomerId = '',
   defaultMode = 'CREDIT_SALE',
 }: QuickBillModalProps) {
-  const { t, displayName, displayProduct, displayUnit } = useTranslation()
+  const { lang, t, displayName, displayProduct, displayUnit } = useTranslation()
   const tick = useDbTick()
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
@@ -45,8 +48,10 @@ export default function QuickBillModal({
   const [productSearch, setProductSearch] = useState('')
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false)
   const [customerSearch, setCustomerSearch] = useState('')
+  const [voiceOpen, setVoiceOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [speakingSummary, setSpeakingSummary] = useState(false)
 
   useEffect(() => {
     if (!visible) return
@@ -65,6 +70,7 @@ export default function QuickBillModal({
       setNote('')
       setProductSearch('')
       setCustomerSearch('')
+      setVoiceOpen(false)
       setError(null)
     }
   }, [visible, defaultCustomerId, defaultMode])
@@ -125,6 +131,49 @@ export default function QuickBillModal({
     )
   }
 
+  const handleVoiceConfirm = (result: ParsedVoiceResult) => {
+    setMode(result.intent)
+    if (result.matchedCustomer) {
+      setCustomerId(result.matchedCustomer.id)
+    }
+    if (result.intent === 'CASH_PAYMENT' && result.cashAmount != null) {
+      setCashAmount(String(result.cashAmount))
+    } else if (result.items.length > 0) {
+      setSelectedItems(
+        result.items
+          .filter((item) => item.stockQty > 0)
+          .map((item) => ({
+            productId: item.productId,
+            qty: Math.min(item.stockQty, item.qty),
+          })),
+      )
+    }
+    setVoiceOpen(false)
+  }
+
+  const buildSummarySpeech = () => {
+    const cust = selectedCustomer ? displayName(selectedCustomer.name) : ''
+    if (mode === 'CREDIT_SALE') {
+      if (lang === 'kn') return `${cust} ಉದ್ರಿ ಬಿಲ್ ${grandTotal} ರೂಪಾಯಿ`
+      if (lang === 'hi') return `${cust} उधार बिल ${grandTotal} रुपये`
+      return `${cust} credit bill ${grandTotal} rupees`
+    }
+    const amt = Number(cashAmount) || 0
+    if (lang === 'kn') return `${cust} ನಗದು ಜಮಾ ${amt} ರೂಪಾಯಿ`
+    if (lang === 'hi') return `${cust} नकद जमा ${amt} रुपये`
+    return `${cust} cash payment ${amt} rupees`
+  }
+
+  const handleToggleSpeak = () => {
+    if (speakingSummary) {
+      stopSpeaking()
+      setSpeakingSummary(false)
+      return
+    }
+    setSpeakingSummary(true)
+    speakText(buildSummarySpeech(), lang, () => setSpeakingSummary(false))
+  }
+
   const handleSubmit = async () => {
     setError(null)
     if (!customerId) {
@@ -138,6 +187,7 @@ export default function QuickBillModal({
       } else {
         await recordCashPayment({ customerId, amount: Number(cashAmount) || 0, note })
       }
+      speakText(buildSummarySpeech(), lang)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save entry.')
@@ -186,6 +236,30 @@ export default function QuickBillModal({
               </Text>
             </Pressable>
           </View>
+
+          <Pressable
+            onPress={() => setVoiceOpen((prev) => !prev)}
+            style={styles.voiceToggleBtn}
+          >
+            <Ionicons name="mic-outline" size={16} color="#4A5A8A" />
+            <Text style={styles.voiceToggleText}>
+              {voiceOpen ? 'Close Voice Entry' : 'Voice Entry (en-IN)'}
+            </Text>
+          </Pressable>
+
+          {voiceOpen && (
+            <VoiceVerifyCard
+              mode="BILL"
+              customers={customers}
+              products={products}
+              contextualHints={[
+                ...customers.map((c) => c.name),
+                ...products.map((p) => p.name),
+              ]}
+              onConfirmBill={handleVoiceConfirm}
+              onCancel={() => setVoiceOpen(false)}
+            />
+          )}
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>{t('home.customer')}</Text>
@@ -317,11 +391,36 @@ export default function QuickBillModal({
             <Text style={styles.summaryLabel}>
               {mode === 'CREDIT_SALE' ? t('bill.billTotal') : t('bill.balanceBefore')}
             </Text>
-            <Text style={styles.summaryVal}>
-              {mode === 'CREDIT_SALE'
-                ? formatINR(grandTotal)
-                : formatINR(selectedCustomer?.balance ?? 0)}
-            </Text>
+            <View style={styles.summaryRight}>
+              <Text style={styles.summaryVal}>
+                {mode === 'CREDIT_SALE'
+                  ? formatINR(grandTotal)
+                  : formatINR(selectedCustomer?.balance ?? 0)}
+              </Text>
+              <Pressable
+                onPress={handleToggleSpeak}
+                style={[styles.listenBtn, speakingSummary && styles.listenBtnActive]}
+              >
+                <Ionicons
+                  name={speakingSummary ? 'stop' : 'volume-medium-outline'}
+                  size={13}
+                  color={speakingSummary ? '#FFFFFF' : '#141413'}
+                />
+                <Text style={[styles.listenBtnText, speakingSummary && styles.listenBtnTextActive]}>
+                  {speakingSummary
+                    ? lang === 'kn'
+                      ? 'ನಿಲ್ಲಿಸಿ'
+                      : lang === 'hi'
+                        ? 'रोकें'
+                        : 'Stop'
+                    : lang === 'kn'
+                      ? 'ಕೇಳಿ'
+                      : lang === 'hi'
+                        ? 'सुनें'
+                        : 'Listen'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
           <Pressable
             onPress={() => void handleSubmit()}
@@ -522,6 +621,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   summaryLabel: { fontSize: 13, color: '#62626A', fontWeight: '500' },
+  summaryRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  listenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5E2DA',
+    backgroundColor: '#F7F6F2',
+  },
+  listenBtnActive: { backgroundColor: '#D9480F', borderColor: '#D9480F' },
+  listenBtnText: { fontSize: 11, fontWeight: '700', color: '#141413' },
+  listenBtnTextActive: { color: '#FFFFFF' },
   summaryVal: { fontSize: 16, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
   submitBtn: {
     minHeight: 48,
@@ -561,4 +675,16 @@ const styles = StyleSheet.create({
   pickerName: { fontSize: 14, fontWeight: '600', color: '#1D1D1F' },
   pickerSub: { fontSize: 12, color: '#62626A' },
   pickerRight: { fontSize: 14, fontWeight: '700', color: '#1D1D1F', fontVariant: ['tabular-nums'] },
+  voiceToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+  },
+  voiceToggleText: { fontSize: 13, fontWeight: '700', color: '#4A5A8A' },
 })

@@ -14,6 +14,8 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTranslation } from '../i18n/LanguageContext'
+import VoiceVerifyCard from './VoiceVerifyCard'
+import { speakText, stopSpeaking } from '../features/voice/ttsSpeaker'
 import {
   getAssistantSuggestions,
   queryOfflineStore,
@@ -75,7 +77,30 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
   const [input, setInput] = useState('')
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [suggestions, setSuggestions] = useState<string[]>([])
+  const [voiceOpen, setVoiceOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [speakingId, setSpeakingId] = useState<string | null>(null)
+
+  const handleClose = () => {
+    stopSpeaking()
+    setSpeakingId(null)
+    onClose()
+  }
+
+  const handleToggleSpeak = (reply: AssistantReply) => {
+    if (speakingId === reply.id) {
+      stopSpeaking()
+      setSpeakingId(null)
+      return
+    }
+    const factsText = reply.facts
+      .slice(0, 4)
+      .map((f) => `${f.label} ${f.value}`)
+      .join('. ')
+    const text = [reply.title, reply.summary, factsText].filter(Boolean).join('. ')
+    setSpeakingId(reply.id)
+    speakText(text, lang, () => setSpeakingId((cur) => (cur === reply.id ? null : cur)))
+  }
 
   useEffect(() => {
     if (input.trim().length < 2) {
@@ -104,12 +129,12 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
   }
 
   const handleNavigate = (route: string) => {
-    onClose()
+    handleClose()
     router.push(route as never)
   }
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.container}
@@ -141,7 +166,7 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
                 <Ionicons name="trash-outline" size={16} color="#141413" />
               </Pressable>
             )}
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable onPress={handleClose} style={styles.closeBtn}>
               <Ionicons name="close" size={18} color="#141413" />
             </Pressable>
           </View>
@@ -193,7 +218,40 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
                   <Ionicons name="sparkles" size={12} color="#4A5A8A" />
                 </View>
                 <View style={styles.botBubble}>
-                  <Text style={styles.cardTitle}>{item.reply.title}</Text>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={[styles.cardTitle, { flex: 1 }]}>{item.reply.title}</Text>
+                    <Pressable
+                      onPress={() => handleToggleSpeak(item.reply)}
+                      style={[
+                        styles.listenBtn,
+                        speakingId === item.reply.id && styles.listenBtnActive,
+                      ]}
+                    >
+                      <Ionicons
+                        name={speakingId === item.reply.id ? 'stop' : 'volume-medium-outline'}
+                        size={13}
+                        color={speakingId === item.reply.id ? '#FFFFFF' : '#141413'}
+                      />
+                      <Text
+                        style={[
+                          styles.listenBtnText,
+                          speakingId === item.reply.id && styles.listenBtnTextActive,
+                        ]}
+                      >
+                        {speakingId === item.reply.id
+                          ? isKn
+                            ? 'ನಿಲ್ಲಿಸಿ'
+                            : isHi
+                              ? 'रोकें'
+                              : 'Stop'
+                          : isKn
+                            ? 'ಕೇಳಿ'
+                            : isHi
+                              ? 'सुनें'
+                              : 'Listen'}
+                      </Text>
+                    </Pressable>
+                  </View>
                   <Text style={styles.cardSummary}>{item.reply.summary}</Text>
 
                   <View style={styles.factsTable}>
@@ -249,6 +307,18 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
         </ScrollView>
 
         <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          {voiceOpen && (
+            <View style={{ paddingHorizontal: 14 }}>
+              <VoiceVerifyCard
+                mode="ASSISTANT"
+                onConfirmAssistant={(text) => {
+                  setVoiceOpen(false)
+                  void handleAsk(text)
+                }}
+                onCancel={() => setVoiceOpen(false)}
+              />
+            </View>
+          )}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -271,6 +341,12 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
           </ScrollView>
 
           <View style={styles.inputBar}>
+            <Pressable
+              onPress={() => setVoiceOpen((prev) => !prev)}
+              style={[styles.micIconBtn, voiceOpen && styles.micIconBtnActive]}
+            >
+              <Ionicons name="mic-outline" size={18} color={voiceOpen ? '#FFFFFF' : '#4A5A8A'} />
+            </Pressable>
             <TextInput
               value={input}
               onChangeText={setInput}
@@ -377,6 +453,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   botSender: { fontSize: 11, fontWeight: '700', color: '#4A5A8A', letterSpacing: 0.3 },
+  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  listenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5E2DA',
+    backgroundColor: '#F7F6F2',
+  },
+  listenBtnActive: { backgroundColor: '#D9480F', borderColor: '#D9480F' },
+  listenBtnText: { fontSize: 11, fontWeight: '700', color: '#141413' },
+  listenBtnTextActive: { color: '#FFFFFF' },
   cardTitle: { fontSize: 14, fontWeight: '700', color: '#141413' },
   cardSummary: { fontSize: 12, color: '#57544E', lineHeight: 18 },
   factsTable: {
@@ -474,4 +565,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sendBtnDisabled: { opacity: 0.45 },
+  micIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#4A5A8A',
+    backgroundColor: '#ECEEF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  micIconBtnActive: { backgroundColor: '#4A5A8A' },
 })

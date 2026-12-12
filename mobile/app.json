@@ -39,7 +39,14 @@
         }
       ],
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Udhaar OS to use the microphone for offline voice billing and assistant queries.",
+          "speechRecognitionPermission": "Allow Udhaar OS to convert spoken items and customer names into text on-device."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
