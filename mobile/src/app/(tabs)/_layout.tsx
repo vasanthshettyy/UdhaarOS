@@ -3,6 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { Tabs } from 'expo-router'
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useTranslation } from '@/i18n/LanguageContext'
 
 interface TabBarInputProps {
   state: {
@@ -15,15 +16,16 @@ interface TabBarInputProps {
   }
 }
 
-const TAB_META: Record<string, { label: string; icon: string; activeIcon: string }> = {
-  index: { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-  customers: { label: 'Customers', icon: 'people-outline', activeIcon: 'people' },
-  inventory: { label: 'Stock', icon: 'cube-outline', activeIcon: 'cube' },
-  audit: { label: 'History', icon: 'receipt-outline', activeIcon: 'receipt' },
-  settings: { label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
+const TAB_META: Record<string, { labelKey: string; icon: string; activeIcon: string }> = {
+  index: { labelKey: 'tab.home', icon: 'home-outline', activeIcon: 'home' },
+  customers: { labelKey: 'tab.customers', icon: 'people-outline', activeIcon: 'people' },
+  inventory: { labelKey: 'tab.stock', icon: 'cube-outline', activeIcon: 'cube' },
+  audit: { labelKey: 'tab.history', icon: 'receipt-outline', activeIcon: 'receipt' },
+  settings: { labelKey: 'tab.settings', icon: 'settings-outline', activeIcon: 'settings' },
 }
 
 function RubberTabBar({ state, navigateToTab, navigation }: TabBarInputProps) {
+  const { t } = useTranslation()
   const insets = useSafeAreaInsets()
   const bottomPad = Math.max(insets.bottom, 10)
   const [barWidth, setBarWidth] = useState(0)
@@ -81,7 +83,7 @@ function RubberTabBar({ state, navigateToTab, navigation }: TabBarInputProps) {
       {state.routes.map((route, index) => {
         const focused = state.index === index
         const meta = TAB_META[route.name] || {
-          label: route.name,
+          labelKey: route.name,
           icon: 'ellipse-outline',
           activeIcon: 'ellipse',
         }
@@ -109,7 +111,7 @@ function RubberTabBar({ state, navigateToTab, navigation }: TabBarInputProps) {
               color={focused ? '#FFFFFF' : '#62626A'}
             />
             <Text numberOfLines={1} style={[styles.tabLabel, focused && styles.tabLabelActive]}>
-              {meta.label}
+              {t(meta.labelKey)}
             </Text>
           </Pressable>
         )

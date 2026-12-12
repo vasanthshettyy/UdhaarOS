@@ -9,6 +9,7 @@ import ConflictModal from '@/components/ConflictModal'
 import QuickBillModal from '@/components/QuickBillModal'
 import { getDashboardStats, useDbTick } from '@/db/queries'
 import { getAppMeta, initDb, setAppMeta } from '@/db/sqlite'
+import { LanguageProvider } from '@/i18n/LanguageContext'
 import { getMerchantProfile, hydrateAuthSession } from '@/lib/authStore'
 import { runSync } from '@/sync/engine'
 
@@ -91,57 +92,59 @@ export default function RootLayout() {
   }
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
-      <View style={[styles.topStrip, { paddingTop: Math.max(insets.top, 12) }]}>
-        <Text numberOfLines={1} style={styles.brand}>
-          {shopName}
-        </Text>
+    <LanguageProvider>
+      <View style={styles.root}>
+        <StatusBar style="light" />
+        <View style={[styles.topStrip, { paddingTop: Math.max(insets.top, 12) }]}>
+          <Text numberOfLines={1} style={styles.brand}>
+            {shopName}
+          </Text>
 
-        <View style={styles.actionsRow}>
-          <Pressable onPress={() => setQuickBillOpen(true)} style={styles.billPill}>
-            <Text style={styles.billPillText}>+ Bill</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleManualSync}
-            style={[styles.statusPill, isOnline ? styles.statusOnline : styles.statusOffline]}
-          >
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: isOnline ? '#3B7355' : '#855D14' },
-              ]}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                { color: isOnline ? '#3B7355' : '#855D14' },
-              ]}
-            >
-              {isSyncing
-                ? 'Syncing'
-                : isOnline
-                  ? pendingCount > 0
-                    ? `Online (${pendingCount})`
-                    : 'Online'
-                  : 'Offline'}
-            </Text>
-          </Pressable>
-
-          {conflictCount > 0 && (
-            <Pressable onPress={() => setConflictsOpen(true)} style={styles.conflictBtn}>
-              <Text style={styles.conflictText}>{conflictCount}</Text>
+          <View style={styles.actionsRow}>
+            <Pressable onPress={() => setQuickBillOpen(true)} style={styles.billPill}>
+              <Text style={styles.billPillText}>+ Bill</Text>
             </Pressable>
-          )}
+
+            <Pressable
+              onPress={handleManualSync}
+              style={[styles.statusPill, isOnline ? styles.statusOnline : styles.statusOffline]}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: isOnline ? '#3B7355' : '#855D14' },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: isOnline ? '#3B7355' : '#855D14' },
+                ]}
+              >
+                {isSyncing
+                  ? 'Syncing'
+                  : isOnline
+                    ? pendingCount > 0
+                      ? `Online (${pendingCount})`
+                      : 'Online'
+                    : 'Offline'}
+              </Text>
+            </Pressable>
+
+            {conflictCount > 0 && (
+              <Pressable onPress={() => setConflictsOpen(true)} style={styles.conflictBtn}>
+                <Text style={styles.conflictText}>{conflictCount}</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
+
+        <Stack screenOptions={{ headerShown: false }} />
+
+        <ConflictModal visible={conflictsOpen} onClose={() => setConflictsOpen(false)} />
+        <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
       </View>
-
-      <Stack screenOptions={{ headerShown: false }} />
-
-      <ConflictModal visible={conflictsOpen} onClose={() => setConflictsOpen(false)} />
-      <QuickBillModal visible={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
-    </View>
+    </LanguageProvider>
   )
 }
 

@@ -15,6 +15,9 @@ import { recordCashPayment, recordCreditSale } from '../db/mutations'
 import { getCustomers, getProducts, useDbTick, type ProductWithUsage } from '../db/queries'
 import { roundMoney } from '../db/sqlite'
 import { formatINR } from '../lib/format'
+import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
+import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
+import { useTranslation } from '../i18n/LanguageContext'
 import type { Customer } from '../types/contract'
 
 interface QuickBillModalProps {
@@ -30,6 +33,7 @@ export default function QuickBillModal({
   defaultCustomerId = '',
   defaultMode = 'CREDIT_SALE',
 }: QuickBillModalProps) {
+  const { t, displayName, displayProduct, displayUnit } = useTranslation()
   const tick = useDbTick()
   const [customers, setCustomers] = useState<Customer[]>([])
   const [products, setProducts] = useState<ProductWithUsage[]>([])
@@ -74,16 +78,24 @@ export default function QuickBillModal({
     }, 0),
   )
 
+  const cq = customerSearch.trim().toLowerCase()
   const filteredCustomers = customers.filter(
     (c) =>
-      c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
-      c.phone.includes(customerSearch),
+      !cq ||
+      c.name.toLowerCase().includes(cq) ||
+      localizePersonNameKn(c.name).toLowerCase().includes(cq) ||
+      localizePersonName(c.name, 'hi').toLowerCase().includes(cq) ||
+      c.phone.includes(cq),
   )
 
+  const pq = productSearch.trim().toLowerCase()
   const filteredProducts = products.filter(
     (p) =>
-      p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-      p.sku.toLowerCase().includes(productSearch.toLowerCase()),
+      !pq ||
+      p.name.toLowerCase().includes(pq) ||
+      localizeProductNameKn(p.name).toLowerCase().includes(pq) ||
+      localizeProductName(p.name, 'hi').toLowerCase().includes(pq) ||
+      p.sku.toLowerCase().includes(pq),
   )
 
   const addProduct = (product: ProductWithUsage) => {
@@ -141,7 +153,7 @@ export default function QuickBillModal({
         style={styles.container}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>New bill</Text>
+          <Text style={styles.title}>{t('bill.newBill')}</Text>
           <Pressable onPress={onClose} style={styles.closeBtn}>
             <Ionicons name="close" size={18} color="#1D1D1F" />
           </Pressable>
@@ -160,7 +172,7 @@ export default function QuickBillModal({
               <Text
                 style={[styles.segmentText, mode === 'CREDIT_SALE' && styles.segmentTextActive]}
               >
-                Udhaar
+                {t('home.udhaar')}
               </Text>
             </Pressable>
             <Pressable
@@ -170,13 +182,13 @@ export default function QuickBillModal({
               <Text
                 style={[styles.segmentText, mode === 'CASH_PAYMENT' && styles.segmentTextActive]}
               >
-                Cash payment
+                {t('home.cashPayment')}
               </Text>
             </Pressable>
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Customer</Text>
+            <Text style={styles.label}>{t('home.customer')}</Text>
             <Pressable
               onPress={() => {
                 setCustomerSearch('')
@@ -189,8 +201,8 @@ export default function QuickBillModal({
                 style={[styles.selectText, !selectedCustomer && styles.placeholderText]}
               >
                 {selectedCustomer
-                  ? `${selectedCustomer.name} (${formatINR(selectedCustomer.balance)})`
-                  : 'Select customer...'}
+                  ? `${displayName(selectedCustomer.name)} (${formatINR(selectedCustomer.balance)})`
+                  : t('home.selectCustomer')}
               </Text>
               <Ionicons name="chevron-down" size={16} color="#62626A" />
             </Pressable>
@@ -198,9 +210,9 @@ export default function QuickBillModal({
 
           {mode === 'CREDIT_SALE' ? (
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Tap products to add</Text>
+              <Text style={styles.label}>{t('bill.tapProducts')}</Text>
               <TextInput
-                placeholder="Search products..."
+                placeholder={t('bill.searchProducts')}
                 placeholderTextColor="#62626A"
                 value={productSearch}
                 onChangeText={setProductSearch}
@@ -215,19 +227,19 @@ export default function QuickBillModal({
                       style={[styles.itemRow, idx > 0 && styles.itemBorder]}
                     >
                       <View style={styles.itemInfo}>
-                        <Text style={styles.itemName}>{p.name}</Text>
+                        <Text style={styles.itemName}>{displayProduct(p.name)}</Text>
                         <View style={styles.itemMetaRow}>
                           <Text style={styles.itemMeta}>
-                            {formatINR(p.price)}/{p.unit} · {p.stockQty} left
+                            {formatINR(p.price)}/{displayUnit(p.unit)} · {t('stock.left', { qty: p.stockQty, unit: '' }).trim()}
                           </Text>
                           {p.todayUsed > 0 && (
                             <View style={styles.usedBadge}>
-                              <Text style={styles.usedBadgeText}>-{p.todayUsed} used today</Text>
+                              <Text style={styles.usedBadgeText}>{t('stock.usedToday', { qty: p.todayUsed })}</Text>
                             </View>
                           )}
                           {p.stockQty <= 0 && (
                             <View style={styles.outBadge}>
-                              <Text style={styles.outBadgeText}>OUT OF STOCK</Text>
+                              <Text style={styles.outBadgeText}>{t('stock.outBadge')}</Text>
                             </View>
                           )}
                         </View>
@@ -266,11 +278,11 @@ export default function QuickBillModal({
           ) : (
             <View style={styles.fieldGroup}>
               <View style={styles.rowBetween}>
-                <Text style={styles.label}>Amount received (₹)</Text>
+                <Text style={styles.label}>{t('home.amountReceived')}</Text>
                 {selectedCustomer && selectedCustomer.balance > 0 && (
                   <Pressable onPress={() => setCashAmount(selectedCustomer.balance.toFixed(2))}>
                     <Text style={styles.fillLink}>
-                      Full ({formatINR(selectedCustomer.balance)})
+                      {t('home.full', { amount: formatINR(selectedCustomer.balance) })}
                     </Text>
                   </Pressable>
                 )}
@@ -287,9 +299,9 @@ export default function QuickBillModal({
           )}
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Note (optional)</Text>
+            <Text style={styles.label}>{t('home.noteOptional')}</Text>
             <TextInput
-              placeholder="Morning groceries"
+              placeholder={t('home.notePlaceholder')}
               placeholderTextColor="#62626A"
               value={note}
               onChangeText={setNote}
@@ -303,7 +315,7 @@ export default function QuickBillModal({
         <View style={styles.footer}>
           <View style={styles.summaryPill}>
             <Text style={styles.summaryLabel}>
-              {mode === 'CREDIT_SALE' ? 'Bill total' : 'Balance before'}
+              {mode === 'CREDIT_SALE' ? t('bill.billTotal') : t('bill.balanceBefore')}
             </Text>
             <Text style={styles.summaryVal}>
               {mode === 'CREDIT_SALE'
@@ -318,10 +330,10 @@ export default function QuickBillModal({
           >
             <Text style={styles.submitText}>
               {saving
-                ? 'Saving...'
+                ? t('bill.saving')
                 : mode === 'CREDIT_SALE'
-                  ? 'Save credit bill'
-                  : 'Save cash payment'}
+                  ? t('home.saveCreditBill')
+                  : t('home.saveCashPayment')}
             </Text>
           </Pressable>
         </View>
@@ -339,13 +351,13 @@ export default function QuickBillModal({
         >
           <View style={styles.pickerSheet}>
             <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>Select customer</Text>
+              <Text style={styles.pickerTitle}>{t('home.selectCustomerTitle')}</Text>
               <Pressable onPress={() => setCustomerPickerOpen(false)} style={styles.pickerClose}>
-                <Text style={styles.pickerCloseText}>Done</Text>
+                <Text style={styles.pickerCloseText}>{t('home.done')}</Text>
               </Pressable>
             </View>
             <TextInput
-              placeholder="Search name or phone..."
+              placeholder={t('home.searchCustomer')}
               value={customerSearch}
               onChangeText={setCustomerSearch}
               autoFocus
@@ -365,7 +377,7 @@ export default function QuickBillModal({
                   style={[styles.pickerRow, c.id === customerId && styles.pickerRowActive]}
                 >
                   <View>
-                    <Text style={styles.pickerName}>{c.name}</Text>
+                    <Text style={styles.pickerName}>{displayName(c.name)}</Text>
                     <Text style={styles.pickerSub}>{c.phone}</Text>
                   </View>
                   <Text style={styles.pickerRight}>{formatINR(c.balance)}</Text>
@@ -460,7 +472,7 @@ const styles = StyleSheet.create({
   usedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#D9480F',
+    color: '#4A5A8A',
     fontVariant: ['tabular-nums'],
   },
   outBadge: {

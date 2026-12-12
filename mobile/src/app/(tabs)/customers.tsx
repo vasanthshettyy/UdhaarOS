@@ -30,10 +30,14 @@ import {
   type SuggestedReminder,
 } from '@/features/reminders/reminderRules'
 import { evaluateCustomerTrust } from '@/features/credit/trustAdvisor'
+import { localizePersonName } from '@/i18n/hindiLocalizer'
+import { localizePersonNameKn } from '@/i18n/kannadaLocalizer'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { formatINR, maskPhone } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
 
 export default function CustomersScreen() {
+  const { t, displayName } = useTranslation()
   const router = useRouter()
   const tick = useDbTick()
   const [search, setSearch] = useState('')
@@ -66,11 +70,21 @@ export default function CustomersScreen() {
 
   useEffect(() => {
     void Promise.all([
-      getCustomers(search),
+      getCustomers(''),
       getAppMeta<boolean>('maskPii'),
       getAllReminderRules(),
       getAllLedgerHistory(),
     ]).then(([list, mask, rules, ledger]) => {
+      const q = search.trim().toLowerCase()
+      const filteredList = q
+        ? list.filter(
+            (c) =>
+              c.name.toLowerCase().includes(q) ||
+              localizePersonNameKn(c.name).toLowerCase().includes(q) ||
+              localizePersonName(c.name, 'hi').toLowerCase().includes(q) ||
+              c.phone.includes(q),
+          )
+        : list
       const grouped = new Map<string, LedgerEntry[]>()
       for (const entry of ledger) {
         const arr = grouped.get(entry.customerId) ?? []
@@ -78,10 +92,10 @@ export default function CustomersScreen() {
         grouped.set(entry.customerId, arr)
       }
       setEntriesByCustomer(grouped)
-      setCustomers(list)
+      setCustomers(filteredList)
       setMaskPii(mask === true)
       setRulesMap(rules)
-      setSuggested(getSuggestedReminders(list, rules, getLocalTodayStr(), ledger))
+      setSuggested(getSuggestedReminders(filteredList, rules, getLocalTodayStr(), ledger))
     })
   }, [search, tick])
 
@@ -150,9 +164,9 @@ export default function CustomersScreen() {
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.body}>
         <ScreenHeader
-          title="Customers"
+          title={t('customers.title')}
           trailing={
-            <IosButton label="Add" onPress={() => setAddOpen(true)} compact />
+            <IosButton label={t('customers.add')} onPress={() => setAddOpen(true)} compact />
           }
         />
 
@@ -160,15 +174,15 @@ export default function CustomersScreen() {
           value={section}
           onChange={setSection}
           options={[
-            { value: 'customers', label: `Customers (${customers.length})` },
-            { value: 'reminders', label: `Reminders (${suggested.length})` },
+            { value: 'customers', label: t('customers.tabCustomers', { count: customers.length }) },
+            { value: 'reminders', label: t('customers.tabReminders', { count: suggested.length }) },
           ]}
         />
 
         {section === 'reminders' ? (
           <>
             <IosButton
-              label="Bulk Schedule Reminders"
+              label={t('customers.bulkSchedule')}
               onPress={() => {
                 setBulkDate(getLocalTodayStr())
                 setSelectedIds({})
@@ -180,36 +194,36 @@ export default function CustomersScreen() {
             {suggested.length === 0 ? (
               <GroupedSection>
                 <EmptyState
-                  title="No reminders due"
-                  description="Schedule weekly or monthly reminders in bulk, or tap any customer to set a due date."
+                  title={t('customers.noRemindersTitle')}
+                  description={t('customers.noRemindersDesc')}
                 />
               </GroupedSection>
             ) : (
               <View style={styles.suggestedCard}>
                 <View style={styles.suggestedHeader}>
                   <Text style={styles.suggestedTitle}>
-                    DUE &amp; SUGGESTED ({suggested.length})
+                    {t('customers.dueSuggested', { count: suggested.length })}
                   </Text>
                 </View>
 
                 {suggested.map((item, idx) => {
                   const badgeLabel =
                     item.status === 'OVERDUE'
-                      ? 'OVERDUE'
+                      ? t('reminder.overdue')
                       : item.status === 'DUE_TODAY'
-                        ? 'DUE TODAY'
+                        ? t('reminder.dueToday')
                         : item.status === 'UPCOMING'
-                          ? `IN ${item.daysUntilDue ?? 1}D`
+                          ? t('reminder.upcoming', { days: item.daysUntilDue ?? 1 })
                           : item.status === 'THRESHOLD'
-                            ? 'THRESHOLD'
-                            : 'SUGGESTED'
+                            ? t('reminder.threshold')
+                            : t('reminder.suggested')
                   return (
                     <View
                       key={item.customer.id}
                       style={[styles.suggestedRow, idx > 0 && styles.rowBorder]}
                     >
                       <View style={styles.suggestedInfo}>
-                        <Text style={styles.name}>{item.customer.name}</Text>
+                        <Text style={styles.name}>{displayName(item.customer.name)}</Text>
                         <View style={styles.badgeLine}>
                           <StatusPill
                             label={badgeLabel}
@@ -220,7 +234,16 @@ export default function CustomersScreen() {
                             }
                           />
                           {item.rule && (
-                            <StatusPill label={item.rule.frequency} tone="online" />
+                            <StatusPill
+                              label={
+                                item.rule.frequency === 'ONCE'
+                                  ? t('customers.once')
+                                  : item.rule.frequency === 'WEEKLY'
+                                    ? t('customers.weekly')
+                                    : t('customers.monthly')
+                              }
+                              tone="online"
+                            />
                           )}
                           <Text style={styles.pendingAmt}>
                             {formatINR(item.customer.balance)}
@@ -231,7 +254,7 @@ export default function CustomersScreen() {
                         onPress={() => void openDraftForCustomer(item.customer)}
                         style={styles.draftBtn}
                       >
-                        <Text style={styles.draftBtnText}>Draft &amp; Send</Text>
+                        <Text style={styles.draftBtnText}>{t('customers.draftAndSend')}</Text>
                       </Pressable>
                     </View>
                   )
@@ -242,7 +265,7 @@ export default function CustomersScreen() {
         ) : (
           <>
             <TextInput
-              placeholder="Search name or phone"
+              placeholder={t('customers.searchPlaceholder')}
               placeholderTextColor={Palette.textSecondary}
               value={search}
               onChangeText={setSearch}
@@ -252,9 +275,9 @@ export default function CustomersScreen() {
             <GroupedSection>
           {customers.length === 0 ? (
             <EmptyState
-              title="No customers found"
-              description="Add a customer to start tracking udhaar and payments."
-              actionLabel="Add customer"
+              title={t('customers.emptyTitle')}
+              description={t('customers.emptyDesc')}
+              actionLabel={t('customers.addCustomer')}
               onAction={() => setAddOpen(true)}
             />
           ) : (
@@ -282,10 +305,10 @@ export default function CustomersScreen() {
                     <View style={styles.topRow}>
                       <View style={styles.infoCol}>
                         <View style={styles.nameTrustRow}>
-                          <Text style={styles.name}>{c.name}</Text>
+                          <Text style={styles.name}>{displayName(c.name)}</Text>
                           <View style={[styles.trustPill, { borderColor: trustColor }]}>
                             <Text style={[styles.trustText, { color: trustColor }]}>
-                              {trust.score} · {trust.tier}
+                              {trust.score} · {trust.tier === 'Reliable' ? t('trust.reliable') : trust.tier === 'Moderate' ? t('trust.moderate') : t('trust.highRisk')}
                             </Text>
                             {trust.suggestion && (
                               <View
@@ -302,7 +325,7 @@ export default function CustomersScreen() {
                           tone={overLimit ? 'danger' : 'default'}
                         />
                         <Text style={styles.limitText}>
-                          Limit {Math.round(c.creditLimit)}
+                          {t('customers.limitLabel', { amount: Math.round(c.creditLimit) })}
                         </Text>
                       </View>
                     </View>
@@ -325,7 +348,7 @@ export default function CustomersScreen() {
                       </View>
                       {c.syncStatus !== 'synced' && (
                         <StatusPill
-                          label={c.syncStatus === 'conflict' ? 'Conflict' : 'Pending'}
+                          label={c.syncStatus === 'conflict' ? t('customers.conflict') : t('customers.pending')}
                           tone={c.syncStatus === 'conflict' ? 'danger' : 'pending'}
                         />
                       )}
@@ -340,11 +363,11 @@ export default function CustomersScreen() {
         )}
       </ScrollView>
 
-      <Sheet visible={addOpen} title="Add customer" onClose={() => setAddOpen(false)}>
+      <Sheet visible={addOpen} title={t('customers.addCustomer')} onClose={() => setAddOpen(false)}>
         <ScrollView contentContainerStyle={styles.sheetBody}>
           <GroupedSection header="Details">
             <View style={styles.inputRow}>
-              <Text style={styles.inputLabel}>Name</Text>
+              <Text style={styles.inputLabel}>{t('customers.name')}</Text>
               <TextInput
                 placeholder="e.g. Ramesh Kumar"
                 placeholderTextColor="#A1A1AA"
@@ -354,7 +377,7 @@ export default function CustomersScreen() {
               />
             </View>
             <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Phone</Text>
+              <Text style={styles.inputLabel}>{t('customers.phone')}</Text>
               <TextInput
                 placeholder="10-digit (6-9...)"
                 placeholderTextColor="#A1A1AA"
@@ -366,7 +389,7 @@ export default function CustomersScreen() {
               />
             </View>
             <View style={[styles.inputRow, styles.rowBorder]}>
-              <Text style={styles.inputLabel}>Credit limit</Text>
+              <Text style={styles.inputLabel}>{t('customers.creditLimit')}</Text>
               <TextInput
                 placeholder="e.g. 5000"
                 placeholderTextColor="#A1A1AA"
@@ -380,13 +403,13 @@ export default function CustomersScreen() {
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-          <IosButton label="Save customer" onPress={() => void handleSave()} />
+          <IosButton label={t('customers.saveCustomer')} onPress={() => void handleSave()} />
         </ScrollView>
       </Sheet>
 
-      <Sheet visible={bulkOpen} title="Bulk Reminders" onClose={() => setBulkOpen(false)}>
+      <Sheet visible={bulkOpen} title={t('customers.bulkTitle')} onClose={() => setBulkOpen(false)}>
         <ScrollView contentContainerStyle={styles.sheetBody}>
-          <Text style={styles.bulkLabel}>FREQUENCY</Text>
+          <Text style={styles.bulkLabel}>{t('customers.frequency')}</Text>
           <View style={styles.freqRow}>
             {(['ONCE', 'WEEKLY', 'MONTHLY'] as ReminderFrequency[]).map((f) => {
               const active = bulkFreq === f
@@ -397,29 +420,29 @@ export default function CustomersScreen() {
                   style={[styles.freqBtn, active && styles.freqBtnActive]}
                 >
                   <Text style={[styles.freqText, active && styles.freqTextActive]}>
-                    {f === 'ONCE' ? 'One-Time' : f === 'WEEKLY' ? 'Weekly' : 'Monthly'}
+                    {f === 'ONCE' ? t('customers.once') : f === 'WEEKLY' ? t('customers.weekly') : t('customers.monthly')}
                   </Text>
                 </Pressable>
               )
             })}
           </View>
 
-          <Text style={styles.bulkLabel}>NEXT DUE DATE</Text>
+          <Text style={styles.bulkLabel}>{t('customers.nextDueDate')}</Text>
           <View style={styles.freqRow}>
             <Pressable onPress={() => setBulkDate(getLocalTodayStr())} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>Today</Text>
+              <Text style={styles.presetChipText}>{t('customers.today')}</Text>
             </Pressable>
             <Pressable onPress={() => setBulkDate(addDaysStr(3))} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>+3 Days</Text>
+              <Text style={styles.presetChipText}>{t('customers.plus3Days')}</Text>
             </Pressable>
             <Pressable onPress={() => setBulkDate(getNextSundayStr())} style={styles.presetChip}>
-              <Text style={styles.presetChipText}>Next Sun</Text>
+              <Text style={styles.presetChipText}>{t('customers.nextSun')}</Text>
             </Pressable>
             <Pressable
               onPress={() => setBulkDate(getFirstOfNextMonthStr())}
               style={styles.presetChip}
             >
-              <Text style={styles.presetChipText}>1st Month</Text>
+              <Text style={styles.presetChipText}>{t('customers.firstMonth')}</Text>
             </Pressable>
           </View>
 
@@ -448,13 +471,13 @@ export default function CustomersScreen() {
                 bulkFilter === 'WITH_BALANCE' && styles.freqBtnActive,
               ]}
             >
-              <Text
+                <Text
                 style={[
                   styles.presetChipText,
                   bulkFilter === 'WITH_BALANCE' && styles.freqTextActive,
                 ]}
               >
-                All With Balance
+                {t('customers.allWithBalance')}
               </Text>
             </Pressable>
             <Pressable
@@ -470,7 +493,7 @@ export default function CustomersScreen() {
                   bulkFilter === 'UNSCHEDULED' && styles.freqTextActive,
                 ]}
               >
-                Unscheduled
+                {t('customers.unscheduled')}
               </Text>
             </Pressable>
             <Pressable
@@ -481,7 +504,7 @@ export default function CustomersScreen() {
               }}
               style={styles.presetChip}
             >
-              <Text style={styles.presetChipText}>Select All</Text>
+              <Text style={styles.presetChipText}>{t('customers.selectAll')}</Text>
             </Pressable>
           </View>
 
@@ -500,7 +523,7 @@ export default function CustomersScreen() {
                     <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
                       {checked && <Text style={styles.checkMark}>✓</Text>}
                     </View>
-                    <Text style={styles.name}>{c.name}</Text>
+                    <Text style={styles.name}>{displayName(c.name)}</Text>
                   </View>
                   <AmountText value={c.balance} />
                 </GroupedRow>
@@ -509,7 +532,7 @@ export default function CustomersScreen() {
           </GroupedSection>
 
           <IosButton
-            label={`Save Schedule (${Object.values(selectedIds).filter(Boolean).length})`}
+            label={t('customers.saveSchedule', { count: Object.values(selectedIds).filter(Boolean).length })}
             onPress={() => void handleSaveBulk()}
           />
         </ScrollView>

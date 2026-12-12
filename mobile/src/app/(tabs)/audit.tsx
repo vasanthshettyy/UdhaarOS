@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { getAllLedgerHistory, useDbTick, type LedgerHistoryItem } from '@/db/queries'
 import { formatINR, formatTime } from '@/lib/format'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { runSync } from '@/sync/engine'
 
 type HistoryFilter = 'ALL' | 'CREDIT_SALE' | 'CASH_PAYMENT' | 'OFFLINE' | 'SYNCED'
 
-const FILTERS: Array<{ label: string; value: HistoryFilter }> = [
-  { label: 'All', value: 'ALL' },
-  { label: 'Udhaar', value: 'CREDIT_SALE' },
-  { label: 'Cash', value: 'CASH_PAYMENT' },
-  { label: 'Offline data', value: 'OFFLINE' },
-  { label: 'Synced', value: 'SYNCED' },
+const FILTERS: Array<{ labelKey: string; value: HistoryFilter }> = [
+  { labelKey: 'history.all', value: 'ALL' },
+  { labelKey: 'history.udhaar', value: 'CREDIT_SALE' },
+  { labelKey: 'history.cash', value: 'CASH_PAYMENT' },
+  { labelKey: 'history.offlineData', value: 'OFFLINE' },
+  { labelKey: 'history.synced', value: 'SYNCED' },
 ]
 
 export default function HistoryScreen() {
+  const { t, displayName, displayProduct } = useTranslation()
   const tick = useDbTick()
   const [filter, setFilter] = useState<HistoryFilter>('ALL')
   const [entries, setEntries] = useState<LedgerHistoryItem[]>([])
@@ -58,16 +60,16 @@ export default function HistoryScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.headerBar}>
-        <View>
-          <Text style={styles.headerTitle}>History</Text>
-          <Text style={styles.headerSub}>{offlineCount} offline item(s) waiting to sync</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle}>{t('history.title')}</Text>
+          <Text style={styles.headerSub}>{t('history.waitingSync', { count: offlineCount })}</Text>
         </View>
         <Pressable
           onPress={() => void handleManualSync()}
           disabled={syncing}
           style={styles.syncBtn}
         >
-          <Text style={styles.syncBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
+          <Text style={styles.syncBtnText}>{syncing ? t('history.syncing') : t('history.syncNow')}</Text>
         </Pressable>
       </View>
 
@@ -87,7 +89,7 @@ export default function HistoryScreen() {
               style={[styles.pill, active && styles.pillActive]}
             >
               <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                {item.label}
+                {t(item.labelKey)}
               </Text>
             </Pressable>
           )
@@ -97,7 +99,7 @@ export default function HistoryScreen() {
       <ScrollView contentContainerStyle={styles.list}>
         {filtered.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No history entries in this view.</Text>
+            <Text style={styles.emptyText}>{t('history.empty')}</Text>
           </View>
         ) : (
           filtered.map((entry) => {
@@ -110,7 +112,7 @@ export default function HistoryScreen() {
                 style={styles.card}
               >
                 <View style={styles.rowBetween}>
-                  <Text style={styles.customerName}>{entry.customerName}</Text>
+                  <Text style={styles.customerName}>{displayName(entry.customerName)}</Text>
                   <Text
                     style={[
                       styles.amount,
@@ -136,7 +138,7 @@ export default function HistoryScreen() {
                         isOffline ? styles.textOffline : styles.textSynced,
                       ]}
                     >
-                      {isOffline ? 'OFFLINE DATA' : 'SYNCED'}
+                      {isOffline ? t('history.offlineBadge') : t('history.syncedBadge')}
                     </Text>
                   </View>
                 </View>
@@ -144,23 +146,23 @@ export default function HistoryScreen() {
                 {expanded && (
                   <View style={styles.detailBox}>
                     <Text style={styles.detailHeading}>
-                      {entry.type === 'CREDIT_SALE' ? 'ITEMS BOUGHT' : 'CASH PAYMENT'}
+                      {entry.type === 'CREDIT_SALE' ? t('history.itemsBought') : t('history.cashPayment')}
                     </Text>
                     {entry.items.length > 0 ? (
                       entry.items.map((item, idx) => (
                         <View key={`${entry.id}-${idx}`} style={styles.itemRow}>
                           <Text style={styles.itemText}>
-                            {item.productName} × {item.qty}
+                            {displayProduct(item.productName)} × {item.qty}
                           </Text>
                           <Text style={styles.itemPrice}>{formatINR(item.lineTotal)}</Text>
                         </View>
                       ))
                     ) : (
                       <Text style={styles.itemText}>
-                        {entry.note || 'Cash payment recorded at counter'}
+                        {entry.note || t('history.cashRecorded')}
                       </Text>
                     )}
-                    {entry.note ? <Text style={styles.noteText}>Note: {entry.note}</Text> : null}
+                    {entry.note ? <Text style={styles.noteText}>{t('history.note')}: {entry.note}</Text> : null}
                   </View>
                 )}
               </Pressable>

@@ -7,11 +7,13 @@ import * as WebBrowser from 'expo-web-browser'
 import { useDbTick } from '@/db/queries'
 import { clearLocalDatabase } from '@/db/seed'
 import { deleteAppMeta, getAppMeta, setAppMeta } from '@/db/sqlite'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
 import { runSync } from '@/sync/engine'
 
 export default function SettingsScreen() {
+  const { lang, setLang, t, displayName } = useTranslation()
   const tick = useDbTick()
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [shopName, setShopName] = useState('')
@@ -115,15 +117,39 @@ export default function SettingsScreen() {
       )}
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>MERCHANT PROFILE</Text>
+        <Text style={styles.sectionTitle}>{t('settings.language')}</Text>
+        <View style={styles.segment}>
+          <Pressable
+            onPress={() => void setLang('en')}
+            style={[styles.segBtn, lang === 'en' && styles.segActive]}
+          >
+            <Text style={[styles.segText, lang === 'en' && styles.segTextActive]}>EN</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void setLang('kn')}
+            style={[styles.segBtn, lang === 'kn' && styles.segActive]}
+          >
+            <Text style={[styles.segText, lang === 'kn' && styles.segTextActive]}>ಕನ್ನಡ</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void setLang('hi')}
+            style={[styles.segBtn, lang === 'hi' && styles.segActive]}
+          >
+            <Text style={[styles.segText, lang === 'hi' && styles.segTextActive]}>हिंदी</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>{t('settings.merchantProfile')}</Text>
         {profile ? (
           <View style={styles.profileBox}>
-            <Text style={styles.profileName}>{profile.shopName}</Text>
+            <Text style={styles.profileName}>{displayName(profile.shopName)}</Text>
             <Text style={styles.profileMeta}>
-              {profile.email} • {profile.upiId || 'No UPI ID'}
+              {profile.email} • {profile.upiId || t('settings.noUpi')}
             </Text>
             <Pressable onPress={() => void handleSignOut()} style={styles.signOutBtn}>
-              <Text style={styles.signOutText}>SIGN OUT &amp; SWITCH ACCOUNT</Text>
+              <Text style={styles.signOutText}>{t('settings.signOut')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -134,7 +160,7 @@ export default function SettingsScreen() {
                 style={[styles.segBtn, mode === 'login' && styles.segActive]}
               >
                 <Text style={[styles.segText, mode === 'login' && styles.segTextActive]}>
-                  LOGIN
+                  {t('settings.login')}
                 </Text>
               </Pressable>
               <Pressable
@@ -142,14 +168,14 @@ export default function SettingsScreen() {
                 style={[styles.segBtn, mode === 'register' && styles.segActive]}
               >
                 <Text style={[styles.segText, mode === 'register' && styles.segTextActive]}>
-                  REGISTER
+                  {t('settings.register')}
                 </Text>
               </Pressable>
             </View>
 
             {mode === 'register' && (
               <TextInput
-                placeholder="Shop Name (e.g. Shree Ganesh Kirana)"
+                placeholder={t('settings.shopPlaceholder')}
                 placeholderTextColor="#A1A1AA"
                 value={shopName}
                 onChangeText={setShopName}
@@ -157,7 +183,7 @@ export default function SettingsScreen() {
               />
             )}
             <TextInput
-              placeholder="Email (e.g. owner@kirana.in)"
+              placeholder={t('settings.emailPlaceholder')}
               placeholderTextColor="#A1A1AA"
               autoCapitalize="none"
               keyboardType="email-address"
@@ -167,7 +193,7 @@ export default function SettingsScreen() {
             />
             {mode === 'register' && (
               <TextInput
-                placeholder="UPI ID (e.g. shop@upi)"
+                placeholder={t('settings.upiPlaceholder')}
                 placeholderTextColor="#A1A1AA"
                 autoCapitalize="none"
                 value={upiId}
@@ -177,7 +203,7 @@ export default function SettingsScreen() {
             )}
             <View style={styles.passwordWrap}>
               <TextInput
-                placeholder="Password (min 6 chars)"
+                placeholder={t('settings.passPlaceholder')}
                 placeholderTextColor="#A1A1AA"
                 secureTextEntry={!showPassword}
                 value={password}
@@ -197,27 +223,31 @@ export default function SettingsScreen() {
             </View>
             <Pressable onPress={() => void handleAuth()} style={styles.primaryBtn}>
               <Text style={styles.primaryText}>
-                {mode === 'login' ? 'SIGN IN & SYNC' : 'REGISTER & SYNC'}
+                {mode === 'login' ? t('settings.signInSync') : t('settings.registerSync')}
               </Text>
             </Pressable>
 
             <Pressable onPress={() => void handleGoogleLogin()} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>CONTINUE WITH GOOGLE</Text>
+              <Text style={styles.secondaryText}>{t('settings.continueGoogle')}</Text>
             </Pressable>
           </View>
         )}
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>PRIVACY &amp; LOCK</Text>
+        <Text style={styles.sectionTitle}>{t('settings.privacyLock')}</Text>
         <Pressable onPress={() => void handleToggleBioLock()} style={styles.secondaryBtn}>
           <Text style={styles.secondaryText}>
-            BIOMETRIC / PIN LOCK: {bioLock ? 'ON' : 'OFF'}
+            {t('settings.bioLock', {
+              state: bioLock ? t('settings.on') : t('settings.off'),
+            })}
           </Text>
         </Pressable>
         <Pressable onPress={() => void setAppMeta('maskPii', !maskPii)} style={styles.secondaryBtn}>
           <Text style={styles.secondaryText}>
-            MASK CUSTOMER PHONES: {maskPii ? 'ON' : 'OFF'}
+            {t('settings.maskPhones', {
+              state: maskPii ? t('settings.on') : t('settings.off'),
+            })}
           </Text>
         </Pressable>
       </View>

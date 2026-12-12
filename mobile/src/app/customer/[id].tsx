@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import ReminderDraftModal from '@/components/ReminderDraftModal'
 import {
@@ -24,10 +25,12 @@ import {
   type ReminderFrequency,
 } from '@/features/reminders/reminderRules'
 import { getAppMeta } from '@/db/sqlite'
+import { useTranslation } from '@/i18n/LanguageContext'
 import { formatTime, maskPhone } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
 
 export default function CustomerDetailScreen() {
+  const { t, displayName } = useTranslation()
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const tick = useDbTick()
@@ -65,13 +68,14 @@ export default function CustomerDetailScreen() {
       <View style={styles.container}>
         <View style={styles.navBar}>
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backText}>Back</Text>
+            <Ionicons name="chevron-back" size={16} color={Palette.tint} />
+            <Text style={styles.backText}>{t('customerDetail.back')}</Text>
           </Pressable>
         </View>
         <EmptyState
-          title="Customer not found"
-          description="This customer may have been removed or cleared."
-          actionLabel="Go back"
+          title={t('customerDetail.notFound')}
+          description={t('customerDetail.notFoundDesc')}
+          actionLabel={t('customerDetail.goBack')}
           onAction={() => router.back()}
         />
       </View>
@@ -82,10 +86,11 @@ export default function CustomerDetailScreen() {
     <View style={styles.container}>
       <View style={styles.navBar}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backText}>Back</Text>
+          <Ionicons name="chevron-back" size={16} color={Palette.tint} />
+          <Text style={styles.backText}>{t('customerDetail.back')}</Text>
         </Pressable>
         <Text style={styles.navTitle} numberOfLines={1}>
-          {customer.name}
+          {displayName(customer.name)}
         </Text>
         <View style={styles.navSpacer} />
       </View>
@@ -93,16 +98,16 @@ export default function CustomerDetailScreen() {
       <ScrollView contentContainerStyle={styles.body}>
         <GroupedSection>
           <View style={styles.balanceBlock}>
-            <Text style={styles.balanceLabel}>Outstanding balance</Text>
+            <Text style={styles.balanceLabel}>{t('customerDetail.outstanding')}</Text>
             <AmountText value={customer.balance} size="hero" />
             <Text style={styles.meta}>
-              {maskPhone(customer.phone, maskPii)} · Limit {Math.round(customer.creditLimit)}
+              {maskPhone(customer.phone, maskPii)} · {t('customers.limitLabel', { amount: Math.round(customer.creditLimit) })}
             </Text>
           </View>
           {customer.balance > 0 && (
             <View style={styles.actionWrap}>
               <IosButton
-                label="Send Itemized Reminder"
+                label={t('reminder.sendItemized')}
                 onPress={() => setReminderOpen(true)}
               />
             </View>
@@ -129,15 +134,22 @@ export default function CustomerDetailScreen() {
             })
           }
 
+          const tierLabel =
+            trust.tier === 'Reliable'
+              ? t('trust.reliable')
+              : trust.tier === 'Moderate'
+                ? t('trust.moderate')
+                : t('trust.highRisk')
+
           return (
-            <GroupedSection header="Credit Health">
+            <GroupedSection header={t('trust.creditHealth')}>
               <View style={styles.trustCard}>
                 <View style={styles.trustHeader}>
                   <Text style={[styles.trustScore, { color: trustColor }]}>
                     {trust.score} / 100
                   </Text>
                   <View style={[styles.tierBadge, { borderColor: trustColor }]}>
-                    <Text style={[styles.tierText, { color: trustColor }]}>{trust.tier}</Text>
+                    <Text style={[styles.tierText, { color: trustColor }]}>{tierLabel}</Text>
                   </View>
                 </View>
 
@@ -160,7 +172,7 @@ export default function CustomerDetailScreen() {
                       style={styles.adviceBtn}
                     >
                       <Text style={styles.adviceBtnText}>
-                        Apply: {trust.suggestion.label}
+                        {t('trust.apply', { label: trust.suggestion.label })}
                       </Text>
                     </Pressable>
                   </View>
@@ -204,20 +216,26 @@ export default function CustomerDetailScreen() {
             setRuleStatusMsg('Reminder cleared.')
           }
           return (
-            <GroupedSection header="Payment Reminder">
+            <GroupedSection header={t('reminder.paymentReminder')}>
               <View style={styles.reminderCard}>
                 <View style={styles.ruleTopRow}>
                   {savedRule ? (
                     <StatusPill
-                      label={`${savedRule.frequency} • ${savedRule.nextDueDate}`}
+                      label={`${
+                        savedRule.frequency === 'ONCE'
+                          ? t('customers.once')
+                          : savedRule.frequency === 'WEEKLY'
+                            ? t('customers.weekly')
+                            : t('customers.monthly')
+                      } • ${savedRule.nextDueDate}`}
                       tone={savedRule.nextDueDate <= getLocalTodayStr() ? 'danger' : 'online'}
                     />
                   ) : (
-                    <Text style={styles.fieldHint}>No recurring schedule set</Text>
+                    <Text style={styles.fieldHint}>{t('reminder.noSchedule')}</Text>
                   )}
                   <Pressable onPress={() => setEditingRule((prev) => !prev)}>
                     <Text style={styles.editLink}>
-                      {editingRule ? 'Close' : 'Edit Schedule'}
+                      {editingRule ? t('reminder.close') : t('reminder.editSchedule')}
                     </Text>
                   </Pressable>
                 </View>
@@ -234,7 +252,7 @@ export default function CustomerDetailScreen() {
                             style={[styles.presetBtn, active && styles.presetBtnActive]}
                           >
                             <Text style={[styles.presetText, active && styles.presetTextActive]}>
-                              {f === 'ONCE' ? 'One-Time' : f === 'WEEKLY' ? 'Weekly' : 'Monthly'}
+                              {f === 'ONCE' ? t('customers.once') : f === 'WEEKLY' ? t('customers.weekly') : t('customers.monthly')}
                             </Text>
                           </Pressable>
                         )
@@ -246,19 +264,19 @@ export default function CustomerDetailScreen() {
                         onPress={() => setDueDate(getLocalTodayStr())}
                         style={styles.presetBtn}
                       >
-                        <Text style={styles.presetText}>Today</Text>
+                        <Text style={styles.presetText}>{t('customers.today')}</Text>
                       </Pressable>
                       <Pressable
                         onPress={() => setDueDate(addDaysStr(3))}
                         style={styles.presetBtn}
                       >
-                        <Text style={styles.presetText}>+3 Days</Text>
+                        <Text style={styles.presetText}>{t('customers.plus3Days')}</Text>
                       </Pressable>
                       <Pressable
                         onPress={() => setDueDate(addDaysStr(7))}
                         style={styles.presetBtn}
                       >
-                        <Text style={styles.presetText}>+7 Days</Text>
+                        <Text style={styles.presetText}>+7D</Text>
                       </Pressable>
                     </View>
 
@@ -281,10 +299,10 @@ export default function CustomerDetailScreen() {
 
                     <View style={styles.ruleActions}>
                       <Pressable onPress={() => void handleSaveRule()} style={styles.saveRuleBtn}>
-                        <Text style={styles.saveRuleText}>Save Reminder</Text>
+                        <Text style={styles.saveRuleText}>{t('reminder.saveReminder')}</Text>
                       </Pressable>
                       <Pressable onPress={() => void handleClearRule()} style={styles.clearRuleBtn}>
-                        <Text style={styles.clearRuleText}>Clear</Text>
+                        <Text style={styles.clearRuleText}>{t('reminder.clear')}</Text>
                       </Pressable>
                     </View>
                   </>
@@ -296,10 +314,10 @@ export default function CustomerDetailScreen() {
           )
         })()}
 
-        <GroupedSection header={`Ledger (${entries.length})`}>
+        <GroupedSection header={t('customerDetail.ledger', { count: entries.length })}>
           {entries.length === 0 ? (
             <GroupedRow>
-              <Text style={styles.meta}>No transactions recorded yet.</Text>
+              <Text style={styles.meta}>{t('customerDetail.noTx')}</Text>
             </GroupedRow>
           ) : (
             entries.map((entry, index) => {
@@ -309,10 +327,16 @@ export default function CustomerDetailScreen() {
                   <View style={styles.entryMain}>
                     <View style={styles.entryTop}>
                       <StatusPill
-                        label={isPayment ? 'Payment' : 'Credit sale'}
+                        label={isPayment ? t('customerDetail.payment') : t('customerDetail.creditSale')}
                         tone={isPayment ? 'received' : 'pending'}
                       />
-                      <Text style={styles.syncText}>{entry.syncStatus}</Text>
+                      <Text style={styles.syncText}>
+                        {entry.syncStatus === 'pending'
+                          ? t('home.pendingSync')
+                          : entry.syncStatus === 'conflict'
+                            ? t('home.needsReview')
+                            : t('home.synced')}
+                      </Text>
                     </View>
                     <Text style={styles.meta}>{formatTime(entry.createdAt)}</Text>
                     {entry.note ? <Text style={styles.note}>{entry.note}</Text> : null}
@@ -357,12 +381,20 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.separator,
   },
   backBtn: {
-    minHeight: 44,
-    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    backgroundColor: Palette.surface,
     justifyContent: 'center',
   },
   backText: {
-    ...Type.body,
+    ...Type.footnote,
+    fontWeight: '700',
     color: Palette.tint,
   },
   navTitle: {

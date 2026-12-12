@@ -11,6 +11,10 @@ import {
 } from 'react-native'
 import Svg, { Rect } from 'react-native-svg'
 import { markReminderSent, type CustomerReminderRule } from '../features/reminders/reminderRules'
+import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
+import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
+import { useTranslation } from '../i18n/LanguageContext'
+import type { AppLanguage } from '../i18n/translations'
 import { getMerchantProfile } from '../lib/authStore'
 import { formatINR, formatTime, maskPhone } from '../lib/format'
 import { buildReminderDraft, buildUpiDeepLink } from '../lib/upiBuilder'
@@ -55,8 +59,95 @@ function generateDraftByTone(
   customer: Customer,
   recentSales: LedgerEntry[],
   upiLink: string,
+  lang: AppLanguage,
   dueDate?: string | null,
 ): string {
+  if (lang === 'kn') {
+    const knCustomerName = localizePersonNameKn(customer.name)
+    const knShopName = localizePersonNameKn(shopName)
+    const latest = recentSales.find((e) => e.type === 'CREDIT_SALE')
+    const itemLines = recentSales
+      .filter((e) => e.type === 'CREDIT_SALE')
+      .slice(0, 3)
+      .map((e) => {
+        const itemsText =
+          e.items.length > 0
+            ? e.items.map((i) => `${localizeProductNameKn(i.productName)} × ${i.qty}`).join(', ')
+            : e.note || 'ಉದ್ರಿ ಬಿಲ್'
+        return `• ${formatTime(e.createdAt)}: ${itemsText} (${formatINR(e.amount)})`
+      })
+
+    if (tone === 'ITEMIZED') {
+      return [
+        `ನಮಸ್ಕಾರ ${knCustomerName} ಅವರೇ,`,
+        `${knShopName} ಅಂಗಡಿಯಿಂದ ನಿಮ್ಮ ಉದ್ರಿ ಖಾತೆಯ ವಿವರ:`,
+        ...(itemLines.length > 0 ? itemLines : []),
+        `ಒಟ್ಟು ಬಾಕಿ ಮೊತ್ತ: ${formatINR(customer.balance)}`,
+        ...(dueDate ? [`ನಿಗದಿತ ದಿನಾಂಕ: ${dueDate}`] : []),
+        `UPI ಮೂಲಕ ಪಾವತಿಸಿ: ${upiLink}`,
+        'ಧನ್ಯವಾದಗಳು!',
+      ].join('\n')
+    }
+    if (tone === 'POLITE') {
+      return [
+        `ನಮಸ್ಕಾರ ${knCustomerName} ಅವರೇ,`,
+        `${knShopName} ಅಂಗಡಿಯಲ್ಲಿ ನಿಮ್ಮ ${formatINR(customer.balance)} ಉದ್ರಿ ಬಾಕಿ ಇದೆ.`,
+        ...(dueDate ? [`ದಿನಾಂಕ: ${dueDate}`] : []),
+        `ದಯವಿಟ್ಟು ಅನುಕೂಲವಾದಾಗ UPI ಮೂಲಕ ಪಾವತಿಸಿ: ${upiLink}`,
+        'ಧನ್ಯವಾದಗಳು!',
+      ].join('\n')
+    }
+    return [
+      `${knShopName} ಅಂಗಡಿಯಿಂದ ತುರ್ತು ಜ್ಞಾಪನೆ:`,
+      `${knCustomerName} ಅವರೇ, ನಿಮ್ಮ ${formatINR(customer.balance)} ಉದ್ರಿ ಬಾಕಿ ಇದೆ${dueDate ? ` (${dueDate})` : ''}.`,
+      ...(latest ? [`ಕೊನೆಯ ಖರೀದಿ: ${formatTime(latest.createdAt)} (${formatINR(latest.amount)})`] : []),
+      `ದಯವಿಟ್ಟು ಇಂದೇ UPI ಮೂಲಕ ಜಮಾ ಮಾಡಿ: ${upiLink}`,
+    ].join('\n')
+  }
+
+  if (lang === 'hi') {
+    const hiCustomerName = localizePersonName(customer.name, lang)
+    const hiShopName = localizePersonName(shopName, lang)
+    const latest = recentSales.find((e) => e.type === 'CREDIT_SALE')
+    const itemLines = recentSales
+      .filter((e) => e.type === 'CREDIT_SALE')
+      .slice(0, 3)
+      .map((e) => {
+        const itemsText =
+          e.items.length > 0
+            ? e.items.map((i) => `${localizeProductName(i.productName, lang)} × ${i.qty}`).join(', ')
+            : e.note || 'उधार बिल'
+        return `• ${formatTime(e.createdAt)}: ${itemsText} (${formatINR(e.amount)})`
+      })
+
+    if (tone === 'ITEMIZED') {
+      return [
+        `नमस्ते ${hiCustomerName} जी,`,
+        `${hiShopName} से आपके उधार खाते का विवरण:`,
+        ...(itemLines.length > 0 ? itemLines : []),
+        `कुल बाकी राशि: ${formatINR(customer.balance)}`,
+        ...(dueDate ? [`नियत तारीख: ${dueDate}`] : []),
+        `UPI से भुगतान करें: ${upiLink}`,
+        'धन्यवाद!',
+      ].join('\n')
+    }
+    if (tone === 'POLITE') {
+      return [
+        `नमस्ते ${hiCustomerName} जी,`,
+        `${hiShopName} से विनम्र निवेदन है कि आपका ${formatINR(customer.balance)} का उधार बाकी है।`,
+        ...(dueDate ? [`तारीख: ${dueDate}`] : []),
+        `कृपया सुविधा अनुसार UPI से भुगतान करें: ${upiLink}`,
+        'धन्यवाद!',
+      ].join('\n')
+    }
+    return [
+      `${hiShopName} से आवश्यक सूचना:`,
+      `${hiCustomerName} जी, आपका ${formatINR(customer.balance)} का उधार भुगतान बाकी है${dueDate ? ` (${dueDate})` : ''}।`,
+      ...(latest ? [`पिछली खरीद: ${formatTime(latest.createdAt)} (${formatINR(latest.amount)})`] : []),
+      `कृपया आज ही UPI से जमा करें: ${upiLink}`,
+    ].join('\n')
+  }
+
   if (tone === 'ITEMIZED') {
     const base = buildReminderDraft({ shopName, customer, recentSales, upiLink })
     return dueDate ? `${base}\nDue date: ${dueDate}` : base
@@ -87,6 +178,7 @@ export default function ReminderDraftModal({
   rule,
   maskPii = false,
 }: ReminderDraftModalProps) {
+  const { lang, t, displayName } = useTranslation()
   const profile = getMerchantProfile()
   const shopName = profile?.shopName || 'Shree Ganesh Kirana'
   const upiId = profile?.upiId || 'ganeshkirana@upi'
@@ -107,9 +199,9 @@ export default function ReminderDraftModal({
   useEffect(() => {
     if (!visible || !customer) return
     setDraft(
-      generateDraftByTone(tone, shopName, customer, recentSales, upiLink, rule?.nextDueDate),
+      generateDraftByTone(tone, shopName, customer, recentSales, upiLink, lang, rule?.nextDueDate),
     )
-  }, [visible, tone, shopName, customer, recentSales, upiLink, rule?.nextDueDate])
+  }, [visible, tone, shopName, customer, recentSales, upiLink, lang, rule?.nextDueDate])
 
   const qrGrid = useMemo(() => buildQrGrid(upiLink), [upiLink])
 
@@ -135,10 +227,10 @@ export default function ReminderDraftModal({
       <View style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title} numberOfLines={1}>
-            Reminder • {customer.name}
+            {t('reminder.header', { name: displayName(customer.name) })}
           </Text>
           <Pressable onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>CLOSE</Text>
+            <Text style={styles.closeText}>{t('reminder.close').toUpperCase()}</Text>
           </Pressable>
         </View>
 
@@ -156,35 +248,40 @@ export default function ReminderDraftModal({
               </Svg>
             </View>
             <View style={styles.qrMeta}>
-              <Text style={styles.metaLabel}>PENDING BALANCE</Text>
+              <Text style={styles.metaLabel}>{t('reminder.pendingBalance')}</Text>
               <Text style={styles.balance}>{formatINR(customer.balance)}</Text>
               <Text style={styles.phone}>{maskPhone(customer.phone, maskPii)}</Text>
               {rule && (
                 <Text style={styles.ruleTag}>
-                  {rule.frequency} • {rule.nextDueDate}
+                  {rule.frequency === 'ONCE'
+                    ? t('customers.once')
+                    : rule.frequency === 'WEEKLY'
+                      ? t('customers.weekly')
+                      : t('customers.monthly')}{' '}
+                  • {rule.nextDueDate}
                 </Text>
               )}
             </View>
           </View>
 
           <View style={styles.toneRow}>
-            {(['ITEMIZED', 'POLITE', 'URGENT'] as DraftTone[]).map((t) => {
-              const active = tone === t
+            {(['ITEMIZED', 'POLITE', 'URGENT'] as DraftTone[]).map((toneKey) => {
+              const active = tone === toneKey
               return (
                 <Pressable
-                  key={t}
-                  onPress={() => setTone(t)}
+                  key={toneKey}
+                  onPress={() => setTone(toneKey)}
                   style={[styles.toneChip, active && styles.toneChipActive]}
                 >
                   <Text style={[styles.toneText, active && styles.toneTextActive]}>
-                    {t === 'ITEMIZED' ? 'Itemized' : t === 'POLITE' ? 'Polite' : 'Urgent'}
+                    {toneKey === 'ITEMIZED' ? t('reminder.itemized') : toneKey === 'POLITE' ? t('reminder.polite') : t('reminder.urgent')}
                   </Text>
                 </Pressable>
               )
             })}
           </View>
 
-          <Text style={styles.metaLabel}>EDITABLE MESSAGE DRAFT</Text>
+          <Text style={styles.metaLabel}>{t('reminder.editableDraft')}</Text>
           <TextInput
             multiline
             value={draft}
@@ -194,10 +291,10 @@ export default function ReminderDraftModal({
 
           <View style={styles.actions}>
             <Pressable onPress={() => void handleSendWhatsApp()} style={styles.primaryBtn}>
-              <Text style={styles.primaryText}>SEND VIA WHATSAPP</Text>
+              <Text style={styles.primaryText}>{t('reminder.sendWhatsApp')}</Text>
             </Pressable>
             <Pressable onPress={() => void handleSendSms()} style={styles.smsBtn}>
-              <Text style={styles.smsText}>SEND VIA SMS</Text>
+              <Text style={styles.smsText}>{t('reminder.sendSms')}</Text>
             </Pressable>
           </View>
         </ScrollView>
