@@ -223,20 +223,20 @@ export default function ReminderDraftModal({
   const cleanPhone = customer.phone.replace(/\D/g, '').slice(-10)
 
   const handleSendWhatsApp = async () => {
-    await markReminderSent(customer, 'WHATSAPP')
+    await markReminderSent(customer, 'WHATSAPP', { message: draft, upiId })
     const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(draft)}`
     await Linking.openURL(url)
     onClose()
   }
 
   const handleSendSms = async () => {
-    await markReminderSent(customer, 'SMS')
+    await markReminderSent(customer, 'SMS', { message: draft, upiId })
     await Linking.openURL(`sms:${cleanPhone}?body=${encodeURIComponent(draft)}`)
     onClose()
   }
 
   const handleShareQr = async () => {
-    await markReminderSent(customer, 'WHATSAPP')
+    await markReminderSent(customer, 'SHARE', { message: draft, upiId })
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(upiLink)}`
     await Share.share({
       message: `${draft}\n\nScan QR to pay: ${qrUrl}`,

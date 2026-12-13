@@ -8,14 +8,19 @@ import { upsertCustomer } from '@/db/mutations'
 import { getAllLedgerHistory, getCustomerDetail, getCustomers, useDbTick } from '@/db/queries'
 import { buildCustomerSegments, type EnrichedCustomer } from '@/features/credit/customerSegments'
 import { getMerchantUpiConfig } from '@/features/payments/upiConfig'
-import { getAllReminderRules, type CustomerReminderRule } from '@/features/reminders/reminderRules'
+import {
+  getAllReminderRules,
+  getSentReminders,
+  type CustomerReminderRule,
+  type SentReminderRecord,
+} from '@/features/reminders/reminderRules'
 import { localizePersonName } from '@/i18n/hindiLocalizer'
 import { localizePersonNameKn } from '@/i18n/kannadaLocalizer'
 import { useTranslation } from '@/i18n/LanguageContext'
-import { formatINR } from '@/lib/format'
+import { formatINR, formatTime } from '@/lib/format'
 import type { Customer, LedgerEntry } from '@/types/contract'
 
-type CustomerTab = 'all' | 'reminders' | 'risk'
+type CustomerTab = 'all' | 'reminders' | 'risk' | 'drafts'
 type AllFilter = 'ALL' | 'HAS_DUE' | 'RELIABLE' | 'MODERATE' | 'HIGH_RISK' | 'SETTLED'
 
 export default function CustomersScreen() {
@@ -30,6 +35,7 @@ export default function CustomersScreen() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [rulesMap, setRulesMap] = useState<Record<string, CustomerReminderRule>>({})
+  const [sentDrafts, setSentDrafts] = useState<SentReminderRecord[]>([])
   const [loading, setLoading] = useState(true)
 
   const [draftOpen, setDraftOpen] = useState(false)
@@ -52,11 +58,13 @@ export default function CustomersScreen() {
       getAllReminderRules(),
       getAllLedgerHistory(),
       getMerchantUpiConfig(),
-    ]).then(([list, rules, entries, upiCfg]) => {
+      getSentReminders(),
+    ]).then(([list, rules, entries, upiCfg, drafts]) => {
       setCustomers(list)
       setRulesMap(rules)
       setLedger(entries)
       setActiveUpiId(upiCfg.upiId)
+      setSentDrafts(drafts)
       setLoading(false)
     })
   }, [tick])
@@ -210,6 +218,15 @@ export default function CustomersScreen() {
                 <Text style={styles.badgeText}>{segments.highRiskCustomers.length}</Text>
               </View>
             )}
+          </Pressable>
+
+          <Pressable
+            onPress={() => setTab('drafts')}
+            style={[styles.tabBtn, tab === 'drafts' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabText, tab === 'drafts' && styles.tabTextActive]}>
+              {t('customers.draftsTab')} ({sentDrafts.length})
+            </Text>
           </Pressable>
         </View>
 
@@ -439,6 +456,41 @@ export default function CustomersScreen() {
                   </View>
                 )
               })
+            )}
+          </>
+        )}
+        {tab === 'drafts' && (
+          <>
+            {sentDrafts.length === 0 ? (
+              <View style={styles.card}>
+                <EmptyState
+                  title={t('customers.noDraftsTitle')}
+                  description={t('customers.noDraftsDesc')}
+                />
+              </View>
+            ) : (
+              sentDrafts.map((item) => (
+                <View key={item.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.nameBlock}>
+                      <Text style={styles.customerName} numberOfLines={1}>
+                        {displayName(item.customerName)}
+                      </Text>
+                      <Text style={styles.draftMeta}>
+                        {item.customerPhone} · {formatTime(item.sentAt)}
+                      </Text>
+                      <View style={styles.draftPills}>
+                        <StatusPill label={item.channel} tone="online" />
+                        {item.upiId ? <StatusPill label={`UPI: ${item.upiId}`} tone="received" /> : null}
+                      </View>
+                    </View>
+                    <Text style={styles.dueAmt}>{formatINR(item.amount)}</Text>
+                  </View>
+                  <View style={styles.draftMessageBox}>
+                    <Text style={styles.draftMessageText}>{item.message}</Text>
+                  </View>
+                </View>
+              ))
             )}
           </>
         )}
@@ -698,4 +750,14 @@ const styles = StyleSheet.create({
     color: '#1D1D1F',
   },
   errorText: { fontSize: 12, fontWeight: '700', color: '#B91C1C' },
+  draftMeta: { fontSize: 11, fontWeight: '600', color: '#62626A', fontVariant: ['tabular-nums'] },
+  draftPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  draftMessageBox: {
+    backgroundColor: '#F5F5F7',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 8,
+    padding: 10,
+  },
+  draftMessageText: { fontSize: 12, color: '#1D1D1F', lineHeight: 18 },
 })

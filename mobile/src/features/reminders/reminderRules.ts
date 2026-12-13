@@ -30,6 +30,24 @@ export interface SuggestedReminder {
 }
 
 const REMINDERS_KEY = 'customer_reminders'
+const SENT_REMINDERS_KEY = 'sent_reminders_log'
+
+export interface SentReminderRecord {
+  id: string
+  customerId: string
+  customerName: string
+  customerPhone: string
+  channel: 'WHATSAPP' | 'SMS' | 'SHARE'
+  amount: number
+  message: string
+  upiId?: string
+  sentAt: string
+}
+
+export async function getSentReminders(): Promise<SentReminderRecord[]> {
+  const saved = await getAppMeta<SentReminderRecord[]>(SENT_REMINDERS_KEY)
+  return Array.isArray(saved) ? saved : []
+}
 
 export function getLocalTodayStr(): string {
   const d = new Date()
@@ -123,7 +141,8 @@ export function advanceNextDueDate(
 
 export async function markReminderSent(
   customer: Customer,
-  channel: 'WHATSAPP' | 'SMS',
+  channel: 'WHATSAPP' | 'SMS' | 'SHARE',
+  details?: { message?: string; upiId?: string },
 ): Promise<void> {
   const map = await getAllReminderRules()
   const existing = map[customer.id]
@@ -137,6 +156,23 @@ export async function markReminderSent(
     await setAppMeta(REMINDERS_KEY, map)
   }
 
+  const nowIso = new Date().toISOString()
+  if (details?.message?.trim()) {
+    const prev = await getSentReminders()
+    const record: SentReminderRecord = {
+      id: newId(),
+      customerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      channel,
+      amount: customer.balance,
+      message: details.message.trim(),
+      upiId: details.upiId,
+      sentAt: nowIso,
+    }
+    await setAppMeta(SENT_REMINDERS_KEY, [record, ...prev].slice(0, 200))
+  }
+
   const db = await getDb()
   await db.runAsync(
     'INSERT INTO audit_logs (id, action, entityType, entityId, summary, before, after, timestamp, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -147,7 +183,7 @@ export async function markReminderSent(
     `Sent ${channel} payment reminder to ${customer.name} (₹${customer.balance.toFixed(2)})`,
     null,
     JSON.stringify({ channel, balance: customer.balance }),
-    new Date().toISOString(),
+    nowIso,
     0,
   )
   notifyDbChange()
