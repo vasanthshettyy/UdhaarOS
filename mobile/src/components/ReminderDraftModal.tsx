@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -234,6 +235,15 @@ export default function ReminderDraftModal({
     onClose()
   }
 
+  const handleShareQr = async () => {
+    await markReminderSent(customer, 'WHATSAPP')
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(upiLink)}`
+    await Share.share({
+      message: `${draft}\n\nScan QR to pay: ${qrUrl}`,
+      ...(qrImageUri ? { url: qrImageUri } : {}),
+    })
+  }
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
@@ -330,6 +340,9 @@ export default function ReminderDraftModal({
             </Pressable>
             <Pressable onPress={() => void handleSendSms()} style={styles.smsBtn}>
               <Text style={styles.smsText}>{t('reminder.sendSms')}</Text>
+            </Pressable>
+            <Pressable onPress={() => void handleShareQr()} style={styles.smsBtn}>
+              <Text style={styles.smsText}>Share QR</Text>
             </Pressable>
           </View>
         </ScrollView>

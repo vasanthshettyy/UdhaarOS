@@ -97,37 +97,34 @@ export async function seedSampleKiranaStore(): Promise<void> {
     }),
   )
 
-  const entries: LedgerEntry[] = Array.from({ length: 25 }, (_, i) => {
-    const customer = customers[i % customers.length]
-    const product = products[i % products.length]
-    const isCash = i % 5 === 4
-    const qty = (i % 4) + 1
-    const amount = isCash ? 250 + (i % 3) * 150 : product.price * qty
-    const createdAt =
-      i < 8 ? todayIso : new Date(now.getTime() - ((i % 12) + 1) * 86400000).toISOString()
+  const entries: LedgerEntry[] = customers
+    .filter((c) => c.balance > 0)
+    .map((customer, i) => {
+      const product = products[i % products.length]
+      const qty = Math.max(1, Math.round(customer.balance / product.price))
+      const createdAt =
+        i < 6 ? todayIso : new Date(now.getTime() - ((i % 10) + 1) * 86400000).toISOString()
 
-    return {
-      id: newId(),
-      idempotencyKey: newId(),
-      customerId: customer.id,
-      type: isCash ? 'CASH_PAYMENT' : 'CREDIT_SALE',
-      amount,
-      items: isCash
-        ? []
-        : [
-            {
-              productId: product.id,
-              productName: product.name,
-              qty,
-              unitPrice: product.price,
-              lineTotal: amount,
-            },
-          ],
-      note: isCash ? 'Cash received at counter' : `${product.name} x${qty}`,
-      createdAt,
-      syncStatus: 'pending',
-    }
-  })
+      return {
+        id: newId(),
+        idempotencyKey: newId(),
+        customerId: customer.id,
+        type: 'CREDIT_SALE' as const,
+        amount: customer.balance,
+        items: [
+          {
+            productId: product.id,
+            productName: product.name,
+            qty,
+            unitPrice: product.price,
+            lineTotal: customer.balance,
+          },
+        ],
+        note: `${product.name} x${qty}`,
+        createdAt,
+        syncStatus: 'pending' as const,
+      }
+    })
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
