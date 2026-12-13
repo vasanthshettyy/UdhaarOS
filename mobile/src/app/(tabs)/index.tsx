@@ -14,7 +14,6 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import HomeAnalyticsCharts from '@/components/HomeAnalyticsCharts'
 import MerchantQrModal from '@/components/MerchantQrModal'
-import StoreAssistantModal from '@/components/StoreAssistantModal'
 import { AmountText, EmptyState, GroupedRow, GroupedSection } from '@/components/ios'
 import { Palette, Type } from '@/constants/theme'
 import { recordCashPayment, recordCreditSale } from '@/db/mutations'
@@ -56,7 +55,6 @@ export default function HomeScreen() {
   const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
   const [dueTodayCount, setDueTodayCount] = useState(0)
-  const [assistantOpen, setAssistantOpen] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
 
   const [entryMode, setEntryMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>('CREDIT_SALE')
@@ -202,16 +200,10 @@ export default function HomeScreen() {
         <View style={styles.sheet}>
           <View style={styles.sheetHeaderRow}>
             <Text style={styles.sheetTitle}>{t('home.quickEntry')}</Text>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <Pressable onPress={() => setQrOpen(true)} style={styles.askStoreBtn}>
-                <Ionicons name="qr-code-outline" size={14} color="#4A5A8A" />
-                <Text style={styles.askStoreText}>{t('home.shopQr')}</Text>
-              </Pressable>
-              <Pressable onPress={() => setAssistantOpen(true)} style={styles.askStoreBtn}>
-                <Ionicons name="sparkles-outline" size={14} color="#4A5A8A" />
-                <Text style={styles.askStoreText}>{t('home.askChotu')}</Text>
-              </Pressable>
-            </View>
+            <Pressable onPress={() => setQrOpen(true)} style={styles.askStoreBtn}>
+              <Ionicons name="qr-code-outline" size={14} color="#4A5A8A" />
+              <Text style={styles.askStoreText}>{t('home.shopQr')}</Text>
+            </Pressable>
           </View>
 
           <View style={styles.entryCard}>
@@ -647,7 +639,6 @@ export default function HomeScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      <StoreAssistantModal visible={assistantOpen} onClose={() => setAssistantOpen(false)} />
       <MerchantQrModal visible={qrOpen} onClose={() => setQrOpen(false)} />
     </View>
   )

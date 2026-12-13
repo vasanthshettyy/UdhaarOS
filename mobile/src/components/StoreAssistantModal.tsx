@@ -14,6 +14,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTranslation } from '../i18n/LanguageContext'
+import ChotuBotAvatar from './ChotuBotAvatar'
 import VoiceVerifyCard from './VoiceVerifyCard'
 import {
   getAssistantSuggestions,
@@ -159,9 +160,16 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
           style={styles.feed}
           contentContainerStyle={styles.feedContent}
         >
+          <View style={styles.botHero}>
+            <ChotuBotAvatar
+              size={60}
+              state={voiceOpen ? 'LISTENING' : loading ? 'THINKING' : 'IDLE'}
+            />
+          </View>
+
           <View style={styles.botRow}>
             <View style={styles.botMiniAvatar}>
-              <Ionicons name="sparkles" size={12} color="#4A5A8A" />
+              <ChotuBotAvatar size={22} state="IDLE" />
             </View>
             <View style={styles.botBubble}>
               <Text style={styles.botSender}>
@@ -196,7 +204,7 @@ export default function StoreAssistantModal({ visible, onClose }: StoreAssistant
 
               <View style={styles.botRow}>
                 <View style={styles.botMiniAvatar}>
-                  <Ionicons name="sparkles" size={12} color="#4A5A8A" />
+                  <ChotuBotAvatar size={22} state="IDLE" />
                 </View>
                 <View style={styles.botBubble}>
                   <Text style={styles.cardTitle}>{item.reply.title}</Text>
@@ -361,6 +369,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   feed: { flex: 1 },
+  botHero: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
   feedContent: { padding: 14, gap: 16, paddingBottom: 20 },
   turnBlock: { gap: 12 },
   userBubble: {
