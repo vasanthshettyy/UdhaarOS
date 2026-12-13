@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
@@ -28,7 +28,7 @@ import {
 } from '@/db/queries'
 import { seedSampleKiranaStore } from '@/db/seed'
 import { roundMoney } from '@/db/sqlite'
-import { getAllReminderRules, getLocalTodayStr } from '@/features/reminders/reminderRules'
+import { addDaysStr, getAllReminderRules, getLocalTodayStr } from '@/features/reminders/reminderRules'
 import { localizePersonName, localizeProductName } from '@/i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '@/i18n/kannadaLocalizer'
 import { useTranslation } from '@/i18n/LanguageContext'
@@ -55,6 +55,7 @@ export default function HomeScreen() {
   const [products, setProducts] = useState<ProductWithUsage[]>([])
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
   const [dueTodayCount, setDueTodayCount] = useState(0)
+  const [summaryTab, setSummaryTab] = useState<'today' | 'week' | 'month'>('today')
   const [qrOpen, setQrOpen] = useState(false)
 
   const [entryMode, setEntryMode] = useState<'CREDIT_SALE' | 'CASH_PAYMENT'>('CREDIT_SALE')
@@ -111,6 +112,42 @@ export default function HomeScreen() {
   const isEmpty = customers.length === 0 && products.length === 0
   const lowStockCount = stats.lowStockProducts.length
   const hasAttention = dueTodayCount > 0 || lowStockCount > 0
+
+  const periodStats = useMemo(() => {
+    const today = getLocalTodayStr()
+    const weekStart = addDaysStr(-6, today)
+    const monthPrefix = today.slice(0, 7)
+
+    let todayCount = 0
+    let weekCredit = 0
+    let weekCash = 0
+    let weekCount = 0
+    let monthCount = 0
+
+    for (const e of ledgerEntries) {
+      const d = e.createdAt.slice(0, 10)
+      if (d === today) todayCount += 1
+      if (d >= weekStart) {
+        weekCount += 1
+        if (e.type === 'CREDIT_SALE') weekCredit += e.amount
+        else weekCash += e.amount
+      }
+      if (d.startsWith(monthPrefix)) monthCount += 1
+    }
+
+    if (summaryTab === 'today') {
+      return { credit: stats.todayCredit, cash: stats.todayCash, count: todayCount }
+    }
+    if (summaryTab === 'week') {
+      return { credit: weekCredit, cash: weekCash, count: weekCount }
+    }
+    return { credit: stats.monthCredit, cash: stats.monthCash, count: monthCount }
+  }, [ledgerEntries, stats, summaryTab])
+
+  const periodRate =
+    periodStats.credit + periodStats.cash > 0
+      ? Math.round((periodStats.cash / (periodStats.credit + periodStats.cash)) * 100)
+      : 0
 
   const q = pickerSearch.trim().toLowerCase()
   const filteredCustomers = customers.filter(
@@ -523,6 +560,52 @@ export default function HomeScreen() {
               ))}
             </GroupedSection>
           )}
+
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryCardTitle}>{t('home.periodSummary')}</Text>
+            <View style={styles.segment}>
+              {(
+                [
+                  ['today', t('home.tabToday')],
+                  ['week', t('home.tabWeek')],
+                  ['month', t('home.tabMonth')],
+                ] as const
+              ).map(([key, label]) => {
+                const active = summaryTab === key
+                return (
+                  <Pressable
+                    key={key}
+                    onPress={() => setSummaryTab(key)}
+                    style={[styles.segBtn, active && styles.segActive]}
+                  >
+                    <Text style={[styles.segText, active && styles.segTextActive]}>{label}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+            <View style={styles.summaryGrid}>
+              <View style={styles.summaryBox}>
+                <Text style={styles.summaryBoxLabel}>{t('charts.creditGiven')}</Text>
+                <Text style={[styles.summaryBoxVal, { color: '#D9480F' }]}>
+                  {formatINR(periodStats.credit)}
+                </Text>
+              </View>
+              <View style={styles.summaryBox}>
+                <Text style={styles.summaryBoxLabel}>{t('charts.cashReceived')}</Text>
+                <Text style={[styles.summaryBoxVal, { color: '#15803D' }]}>
+                  {formatINR(periodStats.cash)}
+                </Text>
+              </View>
+              <View style={styles.summaryBox}>
+                <Text style={styles.summaryBoxLabel}>{t('charts.collectionRate')}</Text>
+                <Text style={styles.summaryBoxVal}>{periodRate}%</Text>
+              </View>
+              <View style={styles.summaryBox}>
+                <Text style={styles.summaryBoxLabel}>{t('home.entriesCount')}</Text>
+                <Text style={styles.summaryBoxVal}>{periodStats.count}</Text>
+              </View>
+            </View>
+          </View>
         </View>
       </ScrollView>
 
@@ -848,6 +931,32 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, gap: 4 },
   rowTitle: { ...Type.body, color: Palette.text },
   rowSub: { ...Type.footnote, color: Palette.textSecondary, fontVariant: ['tabular-nums'] },
+  summaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 16,
+    padding: 14,
+    gap: 12,
+  },
+  summaryCardTitle: { fontSize: 15, fontWeight: '700', color: '#1D1D1F' },
+  summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  summaryBox: {
+    width: '48.5%',
+    backgroundColor: '#F5F5F7',
+    borderWidth: 1,
+    borderColor: '#DEDEE3',
+    borderRadius: 12,
+    padding: 10,
+    gap: 3,
+  },
+  summaryBoxLabel: { fontSize: 11, fontWeight: '600', color: '#62626A' },
+  summaryBoxVal: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#1D1D1F',
+    fontVariant: ['tabular-nums'],
+  },
   pickerOverlay: {
     flex: 1,
     backgroundColor: 'rgba(29, 29, 31, 0.4)',
