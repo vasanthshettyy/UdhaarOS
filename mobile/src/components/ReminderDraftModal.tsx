@@ -13,15 +13,21 @@ import {
 } from 'react-native'
 import Svg, { Rect } from 'react-native-svg'
 import { useRouter } from 'expo-router'
+import * as Network from 'expo-network'
+import { getAppMeta } from '../db/sqlite'
+import { recordCashPayment } from '../db/mutations'
+import { getCustomerDetail } from '../db/queries'
 import { markReminderSent, type CustomerReminderRule } from '../features/reminders/reminderRules'
 import { buildUpiPaymentUri, getMerchantUpiConfig } from '../features/payments/upiConfig'
 import { localizePersonName, localizeProductName } from '../i18n/hindiLocalizer'
 import { localizePersonNameKn, localizeProductNameKn } from '../i18n/kannadaLocalizer'
 import { useTranslation } from '../i18n/LanguageContext'
 import type { AppLanguage } from '../i18n/translations'
-import { getMerchantProfile } from '../lib/authStore'
+import { checkRazorpayLinkStatus, createRazorpayPaymentLink } from '../lib/api'
+import { getAuthToken, getMerchantProfile } from '../lib/authStore'
 import { formatINR, formatTime } from '../lib/format'
 import { buildReminderDraft } from '../lib/upiBuilder'
+import { runSync } from '../sync/engine'
 import type { Customer, LedgerEntry } from '../types/contract'
 
 type DraftTone = 'ITEMIZED' | 'POLITE' | 'URGENT'
@@ -186,15 +192,55 @@ export default function ReminderDraftModal({
   const [shopName, setShopName] = useState(profile?.shopName || 'Shree Ganesh Kirana')
   const [upiId, setUpiId] = useState(profile?.upiId || 'ganeshkirana@upi')
   const [qrImageUri, setQrImageUri] = useState<string | undefined>(undefined)
+  const [razorpayUrl, setRazorpayUrl] = useState<string | null>(null)
+  const [razorpayLinkId, setRazorpayLinkId] = useState<string | null>(null)
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'RAZORPAY'>('UPI')
+  const [checkingPaid, setCheckingPaid] = useState(false)
+  const [isPaid, setIsPaid] = useState(false)
+  const [paidStatusMsg, setPaidStatusMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (!visible) return
+    let active = true
+    setRazorpayUrl(null)
+    setRazorpayLinkId(null)
+    setPaymentMode('UPI')
+    setIsPaid(false)
+    setPaidStatusMsg(null)
+
     void getMerchantUpiConfig().then((cfg) => {
+      if (!active) return
       setUpiId(cfg.upiId)
       setShopName(cfg.payeeName)
       setQrImageUri(cfg.qrImageUri)
     })
-  }, [visible])
+
+    if (customer && customer.balance > 0 && getAuthToken()) {
+      void Promise.all([
+        Network.getNetworkStateAsync(),
+        getAppMeta<boolean>('simulateOffline'),
+      ]).then(async ([net, simOffline]) => {
+        if (!active || net.isConnected === false || simOffline === true) return
+        try {
+          const res = await createRazorpayPaymentLink({
+            customerId: customer.id,
+            customerName: customer.name,
+            customerPhone: customer.phone,
+            amount: customer.balance,
+          })
+          if (active && res.shortUrl) {
+            setRazorpayUrl(res.shortUrl)
+            setRazorpayLinkId(res.linkId)
+            setPaymentMode('RAZORPAY')
+          }
+        } catch {}
+      })
+    }
+
+    return () => {
+      active = false
+    }
+  }, [visible, customer])
 
   const [tone, setTone] = useState<DraftTone>('ITEMIZED')
   const [draft, setDraft] = useState('')
@@ -209,14 +255,42 @@ export default function ReminderDraftModal({
     })
   }, [upiId, shopName, customer])
 
+  const activePayLink = paymentMode === 'RAZORPAY' && razorpayUrl ? razorpayUrl : upiLink
+
   useEffect(() => {
     if (!visible || !customer) return
     setDraft(
-      generateDraftByTone(tone, shopName, customer, recentSales, upiLink, lang, rule?.nextDueDate),
+      generateDraftByTone(tone, shopName, customer, recentSales, activePayLink, lang, rule?.nextDueDate),
     )
-  }, [visible, tone, shopName, customer, recentSales, upiLink, lang, rule?.nextDueDate])
+  }, [visible, tone, shopName, customer, recentSales, activePayLink, lang, rule?.nextDueDate])
 
-  const qrGrid = useMemo(() => buildQrGrid(upiLink), [upiLink])
+  const qrGrid = useMemo(() => buildQrGrid(activePayLink), [activePayLink])
+
+  const syncPaidState = async (linkId: string): Promise<boolean> => {
+    if (!customer) return false
+    const res = await checkRazorpayLinkStatus(linkId)
+    if (!res.paid) return false
+    await runSync().catch(() => undefined)
+    const detail = await getCustomerDetail(customer.id)
+    if (detail.customer && detail.customer.balance > 0) {
+      await recordCashPayment({
+        customerId: customer.id,
+        amount: res.amount ?? detail.customer.balance,
+        note: 'Razorpay Test Link Paid',
+      })
+    }
+    setIsPaid(true)
+    setPaidStatusMsg('PAID ✓')
+    return true
+  }
+
+  useEffect(() => {
+    if (!visible || !razorpayLinkId || isPaid || !customer) return
+    const timer = setInterval(() => {
+      void syncPaidState(razorpayLinkId).catch(() => undefined)
+    }, 12000)
+    return () => clearInterval(timer)
+  }, [visible, razorpayLinkId, isPaid, customer])
 
   if (!customer) return null
 
@@ -237,11 +311,30 @@ export default function ReminderDraftModal({
 
   const handleShareQr = async () => {
     await markReminderSent(customer, 'SHARE', { message: draft, upiId })
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(upiLink)}`
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(activePayLink)}`
     await Share.share({
       message: `${draft}\n\nScan QR to pay: ${qrUrl}`,
       ...(qrImageUri ? { url: qrImageUri } : {}),
     })
+  }
+
+  const handleCheckPaid = async () => {
+    if (checkingPaid) return
+    setCheckingPaid(true)
+    setPaidStatusMsg(null)
+    try {
+      if (razorpayLinkId) {
+        const paid = await syncPaidState(razorpayLinkId)
+        if (!paid) setPaidStatusMsg('Awaiting payment')
+      } else {
+        await runSync()
+        setPaidStatusMsg(customer.balance <= 0 ? 'PAID ✓' : 'Awaiting payment')
+      }
+    } catch {
+      setPaidStatusMsg('Offline — cannot check right now')
+    } finally {
+      setCheckingPaid(false)
+    }
   }
 
   return (
@@ -279,13 +372,24 @@ export default function ReminderDraftModal({
             </View>
             <View style={styles.qrMeta}>
               <Text style={styles.metaLabel}>{t('reminder.pendingBalance')}</Text>
-              <Text style={styles.balance}>{formatINR(customer.balance)}</Text>
+              <Text style={[styles.balance, isPaid && { color: '#15803D' }]}>
+                {formatINR(isPaid ? 0 : customer.balance)}
+              </Text>
               <Text style={styles.phone}>{customer.phone}</Text>
               <View style={styles.upiBadgeRow}>
                 <Text style={styles.upiBadgeText} numberOfLines={1}>
-                  UPI: {upiId}
+                  {paymentMode === 'RAZORPAY' && razorpayUrl ? 'Razorpay Test Link' : `UPI: ${upiId}`}
                 </Text>
-                {(!upiId || upiId === 'ganeshkirana@upi') && (
+                {razorpayUrl && (
+                  <Pressable
+                    onPress={() => setPaymentMode((m) => (m === 'RAZORPAY' ? 'UPI' : 'RAZORPAY'))}
+                  >
+                    <Text style={styles.upiChangeLink}>
+                      {paymentMode === 'RAZORPAY' ? 'Use Offline UPI QR' : 'Use Razorpay Link'}
+                    </Text>
+                  </Pressable>
+                )}
+                {(!upiId || upiId === 'ganeshkirana@upi') && paymentMode === 'UPI' && (
                   <Pressable
                     onPress={() => {
                       onClose()
@@ -295,6 +399,16 @@ export default function ReminderDraftModal({
                     <Text style={styles.upiChangeLink}>Change in Settings</Text>
                   </Pressable>
                 )}
+              </View>
+              <View style={styles.upiBadgeRow}>
+                <Pressable onPress={() => void handleCheckPaid()} disabled={checkingPaid}>
+                  <Text style={styles.upiChangeLink}>
+                    {checkingPaid ? 'Checking...' : 'Check Paid Status'}
+                  </Text>
+                </Pressable>
+                {paidStatusMsg ? (
+                  <Text style={styles.upiBadgeText}>{paidStatusMsg}</Text>
+                ) : null}
               </View>
               {rule && (
                 <Text style={styles.ruleTag}>

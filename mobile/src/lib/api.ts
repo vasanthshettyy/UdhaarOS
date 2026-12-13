@@ -131,3 +131,22 @@ export function simulateConflict(
     body: JSON.stringify(payload),
   })
 }
+
+export function createRazorpayPaymentLink(payload: {
+  customerId: string
+  customerName: string
+  customerPhone: string
+  amount: number
+  note?: string
+}): Promise<{ shortUrl: string; linkId: string }> {
+  return apiRequest('/payments/razorpay-link', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function checkRazorpayLinkStatus(
+  linkId: string,
+): Promise<{ paid: boolean; status: string; amount?: number }> {
+  return apiRequest(`/payments/razorpay-status/${encodeURIComponent(linkId)}`)
+}

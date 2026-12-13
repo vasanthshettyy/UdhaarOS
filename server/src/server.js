@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import { ZodError } from 'zod'
 import authRoutes from './routes/auth.js'
 import healthRoutes from './routes/health.js'
+import paymentsRoutes from './routes/payments.js'
 import syncRoutes from './routes/sync.js'
 
 const app = express()
@@ -20,10 +21,18 @@ app.use(
     credentials: true,
   }),
 )
-app.use(express.json({ limit: '2mb' }))
+app.use(
+  express.json({
+    limit: '2mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf
+    },
+  }),
+)
 
 app.use('/api/health', healthRoutes)
 app.use('/api/auth', authRoutes)
+app.use('/api/payments', paymentsRoutes)
 app.use('/api/sync', syncRoutes)
 
 app.use((err, _req, res, _next) => {
