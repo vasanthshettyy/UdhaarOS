@@ -19,6 +19,7 @@ import { useTranslation } from '@/i18n/LanguageContext'
 import { API_BASE, loginMerchant, registerMerchant } from '@/lib/api'
 import { clearAuthSession, getMerchantProfile, saveAuthSession } from '@/lib/authStore'
 import { runSync } from '@/sync/engine'
+import { seedDemoSyncConflicts } from '@/sync/simulator'
 
 export default function SettingsScreen() {
   const { lang, setLang, t, displayName } = useTranslation()
@@ -395,6 +396,24 @@ export default function SettingsScreen() {
         </Pressable>
         <Pressable onPress={() => void handleAddUpi()} style={styles.primaryBtn}>
           <Text style={styles.primaryText}>+ Add UPI ID / QR</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>SYNC DEMO TOOLS</Text>
+        <Pressable
+          onPress={() =>
+            void seedDemoSyncConflicts().then((count) =>
+              setStatusMsg(
+                count > 0
+                  ? `Added ${count} demo sync conflicts — tap the red badge in the top bar to resolve.`
+                  : 'Load sample data first to simulate sync conflicts.',
+              ),
+            )
+          }
+          style={styles.secondaryBtn}
+        >
+          <Text style={styles.secondaryText}>Simulate Demo Conflicts (Online vs Offline)</Text>
         </Pressable>
       </View>
     </ScrollView>

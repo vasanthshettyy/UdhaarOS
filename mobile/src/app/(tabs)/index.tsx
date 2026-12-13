@@ -729,7 +729,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#4A5A8A' },
-  scrollWrap: { flexGrow: 1, paddingBottom: 110 },
+  scrollWrap: { flexGrow: 1 },
   heroBanner: {
     backgroundColor: '#4A5A8A',
     paddingHorizontal: 16,
@@ -774,7 +774,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     paddingHorizontal: 16,
     paddingTop: 18,
-    paddingBottom: 32,
+    paddingBottom: 110,
     gap: 14,
   },
   sheetHeaderRow: {

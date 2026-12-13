@@ -1,7 +1,7 @@
 import { getAppMeta, getDb, newId, notifyDbChange, setAppMeta } from '../db/sqlite'
 import { simulateConflict, syncPush } from '../lib/api'
 import { runSync } from './engine'
-import type { Customer, SyncMutation, SyncPushResultItem } from '../types/contract'
+import type { Customer, Product, SyncMutation, SyncPushResultItem } from '../types/contract'
 
 export async function toggleSimulateOffline(): Promise<boolean> {
   const current = await getAppMeta<boolean>('simulateOffline')
@@ -105,4 +105,95 @@ export async function triggerDemoConflict(): Promise<void> {
 
   notifyDbChange()
   await runSync()
+}
+
+export async function seedDemoSyncConflicts(): Promise<number> {
+  const db = await getDb()
+  const customer = await db.getFirstAsync<Customer>('SELECT * FROM customers LIMIT 1')
+  const product = await db.getFirstAsync<Product>('SELECT * FROM products LIMIT 1')
+  const now = new Date().toISOString()
+  let inserted = 0
+
+  await db.withTransactionAsync(async () => {
+    if (customer) {
+      const localSnapshot = {
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+        balance: customer.balance + 250,
+        creditLimit: customer.creditLimit + 500,
+      }
+      const serverSnapshot = {
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+        balance: customer.balance + 100,
+        creditLimit: customer.creditLimit + 1000,
+      }
+      await db.runAsync(
+        'INSERT INTO sync_queue (idempotencyKey, entityType, entityId, mutationType, baseVersion, payload, createdAt, status, conflictData) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId(),
+        'customer',
+        customer.id,
+        'CUSTOMER_UPSERT',
+        customer.version,
+        JSON.stringify(localSnapshot),
+        now,
+        'conflict',
+        JSON.stringify({
+          serverVersion: customer.version + 1,
+          localSnapshot,
+          serverSnapshot,
+        }),
+      )
+      await db.runAsync(
+        'UPDATE customers SET syncStatus = ? WHERE id = ?',
+        'conflict',
+        customer.id,
+      )
+      inserted += 1
+    }
+
+    if (product) {
+      const localSnapshot = {
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        price: product.price,
+        stockQty: Math.max(0, product.stockQty - 3),
+      }
+      const serverSnapshot = {
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        price: product.price + 5,
+        stockQty: Math.max(0, product.stockQty + 10),
+      }
+      await db.runAsync(
+        'INSERT INTO sync_queue (idempotencyKey, entityType, entityId, mutationType, baseVersion, payload, createdAt, status, conflictData) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId(),
+        'product',
+        product.id,
+        'PRODUCT_UPSERT',
+        product.version,
+        JSON.stringify(localSnapshot),
+        now,
+        'conflict',
+        JSON.stringify({
+          serverVersion: product.version + 1,
+          localSnapshot,
+          serverSnapshot,
+        }),
+      )
+      await db.runAsync(
+        'UPDATE products SET syncStatus = ? WHERE id = ?',
+        'conflict',
+        product.id,
+      )
+      inserted += 1
+    }
+  })
+
+  notifyDbChange()
+  return inserted
 }
